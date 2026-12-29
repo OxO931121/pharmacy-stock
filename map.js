@@ -149,7 +149,7 @@ views.map = (function () {
   /** 這個名字在一行 cap 個字寬的方塊裡要幾行；中文可以斷在任何地方，英文和數字盡量不拆 */
   const wide = function (s) { let n = 0; for (const c of s) n += /[\u2e80-\uffff]/.test(c) ? 1 : /[mwMW]/.test(c) ? .95 : /[A-Z]/.test(c) ? .74 : .66; return n * 1.03; };
   function nameLines(name, cap) {
-    let lines = 1, at = 0;
+    let lines = 1, at = 0; cap *= .94;
     (name.match(/[\u2e80-\uffff]|[^\u2e80-\uffff\s]+/g) || []).forEach(function (t, i, all) {
       const w = wide(t); if (w > cap) { lines = 99; return; }
       const gap = at && !/[\u2e80-\uffff]/.test(t) ? .3 : 0; if (at + gap + w > cap) { lines++; at = w; } else at += gap + w;
