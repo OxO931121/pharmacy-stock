@@ -14,6 +14,6 @@
 | `theme.js` | 自動／淺色／深色 |
 | `ui.js`、`app.css` | 共用元件、樣式與動畫 |
 | `logic.js` | 效期、算式、條碼規則（和 Apps Script 相同，要一起改） |
-| `sw.js` | 離線快取。**改了任何檔案都要把裡面的 `V` 加一**，手機才會拿到新版 |
+| `sw.js` | 離線快取。**改了任何檔案都要把裡面的 `V` 和 `config.js` 的版本改成新版號（V2.01、V2.02…）**，手機才會拿到新版 |
 
 掃碼使用 [ZXing](https://github.com/zxing-js/library)（Apache-2.0）。

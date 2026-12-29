@@ -228,3 +228,5 @@ button.big { display: flex; align-items: center; justify-content: space-between;
 .guide .link + .pg { display: flex; gap: 6px; margin-left: 10px; } .guide .link[hidden] + .pg { margin-left: 0; } .guide .pg i { width: 7px; height: 7px; border-radius: 4px; background: var(--fill2); transition: width .35s var(--ios), background .3s; } .guide .pg i.on { width: 18px; background: var(--blue); }
 .guide .finger { position: absolute; left: -22px; top: -22px; width: 44px; height: 44px; border-radius: 50%; background: rgba(255, 255, 255, .55); border: 2px solid #fff; box-shadow: 0 4px 16px rgba(0, 0, 0, .4); pointer-events: none; }
 .welcome { max-width: 400px; margin: 0 auto; text-align: left; } .feat { display: flex; gap: 16px; align-items: flex-start; padding: 11px 6px; animation: rowUp .6s var(--ios) both; } .feat svg { width: 34px; height: 34px; color: var(--blue); flex: none; margin-top: 2px; } .feat b { font-size: 16px; } .feat span { display: block; font-size: 14.5px; line-height: 1.45; color: var(--text2); margin-top: 1px; }
+
+.view { scrollbar-width: none; } .view::-webkit-scrollbar { display: none; }
