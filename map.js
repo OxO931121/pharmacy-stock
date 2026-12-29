@@ -327,7 +327,7 @@ views.map = (function () {
     editing = on; sel = ''; if (on) { sb.set(''); map.classList.remove('find'); MAP.undo = []; }
     tray.classList.toggle('on', on); tray.setAttribute('aria-hidden', on ? 'false' : 'true'); document.querySelector('.tabbar').classList.toggle('away', on);
     v.el.style.paddingBottom = on ? '230px' : ''; buzz(); draw();
-    if (!on && MAP.pending()) MAP.later(0);
+    if (on) GUIDE.visit('edit'); else if (MAP.pending()) MAP.later(0);
   }
 
   /** 把某個方塊捲到看得到的地方 */

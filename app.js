@@ -259,6 +259,7 @@ function openItem(it, opt) {
   if (spots.length) hints.push(h('div.hint', null, icon('pin', 'ic'), S.st.map + '第 ' + spots.map(function (b) { return b.layer; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join('、') + ' 層', h('button.link', { type: 'button', onclick: function () { s.close('map'); go('map'); MAP.reveal(it.key); } }, '看位置')));
   const s = openSheet({ title: l.name, sub: l.unit, keys: true, onclose: function (why) { if (opt.onclose && why !== 'map') opt.onclose(); },
     body: [hints, h('div.group', null, rows), locs ? h('div.total', null, h('span', null, '合計'), total) : null, err, h('div.group', { style: 'margin-top:10px' }, h('div.qrow', null, h('div.m', null, h('div.t', null, '效期'), expSub), exp))], foot: pad.el });
+  GUIDE.sheet('item', s);
   const first = fields.filter(function (f) { return opt.loc && f.dataset.loc === opt.loc; })[0] || fields[0];
   setTimeout(function () { if (!s.closed) first.focus({ preventScroll: true }); }, 60);
 
@@ -355,8 +356,13 @@ views.more = (function () {
       g.push(row('幫任何一個藥加條碼', '同一個藥可以綁好幾個條碼', function () { pickItem({ title: '選要綁條碼的藥', onpick: function (it) { bindSheet(it); }, badge: function (i) { return h('span.v', null, (i.barcodes || []).length + ' 個'); } }); }));
     }
     if (g.length) { body.appendChild(h('div.hd', null, '條碼')); body.appendChild(h('div.group', null, g)); }
+    const seg = h('div.seg', { role: 'group', 'aria-label': '外觀', style: '--i:' + THEME.list.indexOf(THEME.mode) }, ['自動', '淺色', '深色'].map(function (t, i) { const m = THEME.list[i]; return h('button', { type: 'button', class: THEME.mode === m ? 'on' : '', 'aria-pressed': THEME.mode === m ? 'true' : 'false', onclick: function () {
+      if (THEME.mode === m) return; buzz(6); seg.style.setProperty('--i', i); seg.querySelectorAll('button').forEach(function (b, k) { b.classList.toggle('on', k === i); b.setAttribute('aria-pressed', k === i ? 'true' : 'false'); }); THEME.set(m);
+    } }, t); }));
+    body.appendChild(h('div.hd', null, '外觀'));
+    body.appendChild(h('div.group', null, h('div.qrow', null, h('div.m', null, h('div.t', null, '顏色'), h('div.s', null, '自動＝跟著手機')), seg)));
     body.appendChild(h('div.hd', null, '使用'));
-    body.appendChild(h('div.group', null, row('給同事用', '同事掃 QR code 就能用，不用登入', shareSheet), installRow(row), row('重新同步', S.itemsAt || S.prodAt ? '上次 ' + new Date(Math.max(S.itemsAt, S.prodAt)).toTimeString().slice(0, 5) : '還沒同步過', function () { S.online = true; pump(); syncAll(); toast('重新同步中…'); })));
+    body.appendChild(h('div.group', null, row('給同事用', '同事掃 QR code 就能用，不用登入', shareSheet), installRow(row), row('使用教學', '再看一次怎麼用', function () { GUIDE.replay(); }), row('重新同步', S.itemsAt || S.prodAt ? '上次 ' + new Date(Math.max(S.itemsAt, S.prodAt)).toTimeString().slice(0, 5) : '還沒同步過', function () { S.online = true; pump(); syncAll(); toast('重新同步中…'); })));
     body.appendChild(h('div.empty', { style: 'font-size:13px' }, (S.test ? '測試版：資料寫進「測試用副本」，不會改到正式庫存' : ''), h('br'), '網頁 ' + CONFIG.version + (S.version ? '　後台 ' + S.version : '')));
   };
   return v;
@@ -398,7 +404,7 @@ function go(name) {
   TABS.forEach(function (t) { const v = views[t[0]]; if (v && v.el) v.el.classList.toggle('on', t[0] === name); });
   document.querySelectorAll('.tabbar button').forEach(function (b) { const on = b.dataset.v === name; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
   const v = views[name]; if (same) v.el.scrollTo({ top: 0, behavior: 'smooth' });
-  v.dirty = false; v.show(); renderStatus(); store.set('view', name);
+  v.dirty = false; v.show(); renderStatus(); store.set('view', name); GUIDE.visit(name);
 }
 function buildStore() {
   const app = $('app'); app.textContent = '';
