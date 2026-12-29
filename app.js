@@ -454,9 +454,26 @@ function byeHero() { if (!heroEl) return; const e = heroEl; heroEl = null; e.cla
 
 function readHash() { const p = new URLSearchParams(location.hash.slice(1)); return { k: (p.get('k') || '').trim(), s: p.get('s') || '', t: p.get('t') === '1' }; }
 /* ---------- 返回鍵：一次退一層，到最外層要按兩次才離開 ----------
- * 做法：先在紀錄裡多放一格，按返回時只會退掉那一格，程式還在 */
-const BACK = { armed: !!(history.state && history.state.ps), t: 0 };
-function armBack() { if (!BACK.armed) { try { history.replaceState({ pb: 1 }, '', location.href); history.pushState({ ps: 1 }, '', location.href); BACK.armed = true; } catch (e) { /* 不支援就照瀏覽器原本的 */ } } }
+ * 1. Android 的 Chrome 系列：用 CloseWatcher 接住返回鍵，沒碰過螢幕也有效。
+ * 2. 其他瀏覽器和 App 內建的瀏覽器：在紀錄裡多放幾格，按返回只會退掉一格。
+ *    Chrome 會跳過「放了之後沒碰過螢幕」的格子，所以每次點螢幕都補滿。 */
+const BACK = { spare: 4, quiet: 0, leaving: 0, w: null };
+function backAt() { return (history.state && history.state.ps) || 0; }
+function armBack() {
+  clearTimeout(BACK.leaving); BACK.leaving = 0;
+  try { let i = backAt(); if (!history.state || history.state.ps === undefined) history.replaceState({ ps: 0 }, '', location.href); while (i < BACK.spare) history.pushState({ ps: ++i }, '', location.href); } catch (e) { /* 不支援就照瀏覽器原本的 */ }
+  watchBack();
+}
+function watchBack() {
+  if (BACK.w || !('CloseWatcher' in window) || !/Android/i.test(navigator.userAgent)) return;
+  try { BACK.w = new CloseWatcher(); BACK.w.onclose = function () { BACK.w = null; onBack(); }; } catch (e) { BACK.w = null; }
+}
+function onBack() {
+  if (stepBack()) { if (backAt() === 0) armBack(); else watchBack(); return; }
+  toast('再按一次返回就會離開', { ms: 2500 });
+  if (backAt() > 0) { BACK.quiet = Date.now(); history.go(-backAt()); } // 先安靜地退到底，下一次返回才會真的離開
+  clearTimeout(BACK.leaving); BACK.leaving = setTimeout(armBack, 2500);
+}
 /** 有東西可以退就退，回傳 true */
 function stepBack() {
   if (GUIDE.busy()) { GUIDE.end(); return true; }
@@ -470,12 +487,13 @@ function stepBack() {
   return false;
 }
 window.addEventListener('popstate', function () {
-  if (!BACK.armed || !(history.state && history.state.pb)) return; // 只管自己多放的那一格
-  BACK.armed = false; if (KEY && S.st) history.replaceState(history.state, '', hashOf(S.st.key)); // 退掉的那一格網址可能是舊的
-  if (stepBack()) { armBack(); return; }
-  toast('再按一次返回就會離開', { ms: 2500 }); clearTimeout(BACK.t); BACK.t = setTimeout(armBack, 2500);
+  if (!history.state || history.state.ps === undefined) return; // 只管自己放的格子
+  if (KEY && S.st) history.replaceState(history.state, '', hashOf(S.st.key)); // 退到的那一格網址可能是舊的
+  if (BACK.quiet && Date.now() - BACK.quiet < 1500) { BACK.quiet = 0; return; }
+  onBack();
 });
-['click', 'touchend'].forEach(function (n) { document.addEventListener(n, function () { clearTimeout(BACK.t); armBack(); }, true); });
+['click', 'touchend'].forEach(function (n) { document.addEventListener(n, armBack, true); });
+armBack();
 
 let lost = false;
 function keyLost() { if (lost) return; lost = true; askKey('連結失效了', '店裡換了新的 QR code，請重新掃一次。' + (Q.jobs.length ? '還沒送出的 ' + Q.jobs.length + ' 筆都還在。' : '')); }

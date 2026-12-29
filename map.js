@@ -86,14 +86,16 @@ async function loadMap() {
 /* ---------- 畫面 ---------- */
 views.map = (function () {
   const v = { el: null };
-  let scroll, map, ghost, sb, tray, note, editBtn, undoBtn, layN, lessBtn, plusBtn, W = 0, zoom = 1, editing = false, sel = '', drag = null, els = {}, ro = null, zoomBtn;
+  let scroll, map, ghost, pill, tipLbl, sb, tray, note, editBtn, undoBtn, layN, lessBtn, plusBtn, W = 0, zoom = 1, editing = false, sel = '', drag = null, els = {}, ro = null, zoomBtn;
   const layerH = function () { return MAP.rows * ROW_H * (zoom > 1 ? 1.35 : 1); }, cw = function () { return W * zoom / MAP.cols; }, ch = function () { return layerH() / MAP.rows; };
   const top = function (l) { return 26 + (l - 1) * (layerH() + GAP + 20); };
   const place = function (el, b) { el.style.transform = 'translate3d(' + b.x * cw() + 'px,' + (top(b.layer) + (MAP.rows - b.y - b.h) * ch()) + 'px,0)'; el.style.width = b.w * cw() + 'px'; el.style.height = b.h * ch() + 'px'; };
 
   v.build = function () {
     els = {}; editing = false; sel = ''; drag = null;
-    ghost = h('div.ghost'); map = h('div.map', null, ghost); scroll = h('div.mapScroll', null, map);
+    ghost = h('div.ghost');
+    pill = h('button.pill2', { type: 'button', tabIndex: -1, onclick: function (e) { e.stopPropagation(); if (sel) blockSheet(sel); } }, icon('edit'), '編輯內容');
+    map = h('div.map', null, ghost, pill); scroll = h('div.mapScroll', null, map);
     sb = searchBox('找藥在哪一層', function (t) { find(t); });
     note = h('div');
     editBtn = h('button.btn.small', { type: 'button', onclick: function () { setEdit(true); } }, '編輯位置');
@@ -101,7 +103,7 @@ views.map = (function () {
     undoBtn = h('button.btn.small', { type: 'button', onclick: function () { sel = ''; if (MAP.back()) { buzz(); v.render(); } } }, icon('undo'), '復原');
     layN = h('span'); lessBtn = h('button', { type: 'button', 'aria-label': '少一層', onclick: function () { setLayers(-1); } }, '−'); plusBtn = h('button', { type: 'button', 'aria-label': '多一層', onclick: function () { setLayers(1); } }, '+');
     tray = h('div.tray', { 'aria-hidden': 'true' }, h('div.wrap', null,
-      h('div.line', null, h('span.lbl', null, '拖方塊到層架上，或點一下自動放'), undoBtn, h('button.btn.small.fill', { type: 'button', onclick: function () { setEdit(false); } }, '完成')),
+      h('div.line', null, tipLbl = h('span.lbl', null, ''), undoBtn, h('button.btn.small.fill', { type: 'button', onclick: function () { setEdit(false); } }, '完成')),
       h('div.line', null, chip('小', 3, 2), chip('中', 5, 3), chip('大', 8, 4)),
       h('div.line', null, h('span.lbl', null, '層數'), h('div.stepper', null, lessBtn, layN, plusBtn))));
     v.el = h('section.view', { id: 'v-map' }, h('div.wrap', null, header(S.st.map + '位置圖'), sb.el, h('div.mapBar', null, zoomBtn, editBtn), note, scroll));
@@ -145,6 +147,14 @@ views.map = (function () {
     Object.keys(els).forEach(function (id) { if (!live[id]) { const el = els[id]; delete els[id]; el.classList.add('gone'); setTimeout(function () { el.remove(); }, 260); } });
     layN.textContent = MAP.layers; lessBtn.disabled = MAP.layers <= 1; plusBtn.disabled = MAP.layers >= 8; undoBtn.disabled = !MAP.undo.length;
     editBtn.classList.toggle('hidden', editing);
+    const cb = editing && sel ? MAP.get(sel) : null; tipLbl.textContent = cb ? '拉藍點改大小，按「編輯內容」改藥品和數量' : '拖方塊到層架上，或點一下自動放';
+    const show = !!cb && cb.layer <= MAP.layers; if (show) placePill(cb); pill.classList.toggle('on', show); pill.tabIndex = show ? 0 : -1;
+  }
+  /** 「編輯內容」放在選起來的方塊下面，左右不超出位置圖 */
+  function placePill(b) {
+    const w = pill.offsetWidth || 104, x = Math.min(W * zoom - w - 4, Math.max(4, (b.x + b.w / 2) * cw() - w / 2)), y = top(b.layer) + (MAP.rows - b.y) * ch() + 5;
+    const was = pill.classList.contains('on'); if (!was) pill.style.transition = 'none';
+    pill.style.transform = 'translate3d(' + x + 'px,' + y + 'px,0)'; if (!was) { void pill.offsetWidth; pill.style.transition = ''; }
   }
   /** 這種藥在移動架上的數量；沒連到藥品就是 null */
   const locOf = function (key) { const it = key ? itemByKey(key) : null; return it && it.locs ? it.locs.filter(function (x) { return x.name === S.st.map; })[0] || null : null; };
@@ -197,25 +207,33 @@ views.map = (function () {
   function boxSheet(b) {
     const fields = [], err = h('div.err'), pad = numPad({ fields: function () { return fields; }, onsubmit: submit });
     const rows = MAP.drugs(b).map(function (d) {
-      const it = d.key ? itemByKey(d.key) : null, loc = locOf(d.key);
-      if (!it || !loc) return h('div.qrow', null, h('div.m', null, h('div.t', null, d.name), h('div.s', null, d.key ? '已經不在後庫存' : '沒有連到藥品，不用盤')));
-      const l = splitLabel(it.label), sub = h('div.s', null, loc.time ? '上次 ' + timeText(loc.time) : '還沒盤過'), txt = sub.textContent;
-      const f = numField({ placeholder: fmtNum(loc.qty), 'aria-label': l.name + '的' + S.st.map + '數量' }); f._it = it; f._name = l.name;
-      f.addEventListener('keydown', pad.enter); pad.watch(f); fields.push(f);
-      f.addEventListener('input', function () { const raw = f.value.trim(), q = raw && !/^\d+(\.\d+)?$/.test(raw) ? evalQty(raw) : null; err.textContent = ''; f.classList.remove('bad'); sub.textContent = !q ? txt : q.ok ? '＝ ' + fmtNum(q.value) : q.error; sub.className = 's' + (q && !q.ok ? ' m-red' : ''); });
-      return h('div.qrow', null, h('button.m.name', { type: 'button', 'aria-label': l.name + '，看全部庫位', onclick: function () { s.close('item'); setTimeout(function () { openItem(itemByKey(it.key) || it, { loc: S.st.map }); }, 200); } }, h('div.t', null, l.name, chevIcon()), sub), f);
+      const q = qtyField(d, pad, err);
+      if (!q) return h('div.qrow', null, h('div.m', null, h('div.t', null, d.name), h('div.s', null, d.key ? '已經不在後庫存' : '沒有連到藥品，不用盤')));
+      fields.push(q.f); const it = q.f._it;
+      return h('div.qrow', null, h('button.m.name', { type: 'button', 'aria-label': q.f._name + '，看全部庫位', onclick: function () { s.close('item'); setTimeout(function () { openItem(itemByKey(it.key) || it, { loc: S.st.map }); }, 200); } }, h('div.t', null, q.f._name, chevIcon()), q.sub), q.f);
     });
     const s = openSheet({ title: '這箱有 ' + rows.length + ' 種藥', sub: '第 ' + b.layer + ' 層，填' + S.st.map + '的數量', keys: true, foot: pad.el, body: [h('div.group', null, rows), err, h('div.hint', null, '沒盤的留空白。要改其他庫位或效期，點藥名')] });
     GUIDE.sheet(['box'], s);
     setTimeout(function () { if (!s.closed) fields[0].focus({ preventScroll: true }); }, 60);
-    function submit() {
-      if (s.closed) return;
-      const v = fields.map(function (f) { const raw = f.value.trim(); return { f: f, raw: raw, q: raw ? evalQty(raw) : null }; }), bad = v.filter(function (x) { return x.q && !x.q.ok; })[0], fill = v.filter(function (x) { return x.raw; });
-      if (bad) { bad.f.classList.add('bad'); shake(bad.f); bad.f.focus(); err.textContent = bad.f._name + '的數量看不懂：' + bad.q.error; return; }
-      if (!fill.length) { shake(fields[0]); fields[0].focus(); err.textContent = '請至少填一種藥的數量'; return; }
-      fill.forEach(function (x) { const it = itemByKey(x.f._it.key) || x.f._it; pushCount(it, it.locs.map(function (l) { return l.name === S.st.map ? { raw: x.raw, value: x.q.value } : { raw: '', value: Number(l.qty) || 0 }; }), {}); });
-      buzz(18); s.close('sent'); toast(fill.length > 1 ? '已盤點 ' + fill.length + ' 種藥' : fill[0].f._name + '　' + S.st.map + ' ' + fmtNum(fill[0].q.value), { kind: 'ok' }); views.map.render();
-    }
+    function submit() { if (!s.closed && sendQty(fields, err)) { s.close('sent'); views.map.render(); } }
+  }
+  /** 一種藥在移動架上的數量欄位；沒連到藥品就沒有 */
+  function qtyField(d, pad, err) {
+    const it = d.key ? itemByKey(d.key) : null, loc = locOf(d.key); if (!it || !loc) return null;
+    const l = splitLabel(it.label), sub = h('div.s', null, loc.time ? '上次 ' + timeText(loc.time) : '還沒盤過'), txt = sub.textContent;
+    const f = numField({ placeholder: fmtNum(loc.qty), 'aria-label': l.name + '的' + S.st.map + '數量' }); f._it = it; f._name = l.name;
+    f.addEventListener('keydown', pad.enter); pad.watch(f);
+    f.addEventListener('input', function () { const raw = f.value.trim(), q = raw && !/^\d+(\.\d+)?$/.test(raw) ? evalQty(raw) : null; err.textContent = ''; f.classList.remove('bad'); sub.textContent = !q ? txt : q.ok ? '＝ ' + fmtNum(q.value) : q.error; sub.className = 's' + (q && !q.ok ? ' m-red' : ''); });
+    return { f: f, sub: sub };
+  }
+  /** 送出有填的；有錯就指出來，回傳 false */
+  function sendQty(fields, err) {
+    const v = fields.map(function (f) { const raw = f.value.trim(); return { f: f, raw: raw, q: raw ? evalQty(raw) : null }; }), bad = v.filter(function (x) { return x.q && !x.q.ok; })[0], fill = v.filter(function (x) { return x.raw; });
+    if (bad) { bad.f.classList.add('bad'); shake(bad.f); bad.f.focus(); err.textContent = bad.f._name + '的數量看不懂：' + bad.q.error; return false; }
+    if (!fill.length) { shake(fields[0]); fields[0].focus(); err.textContent = '請至少填一種藥的數量'; return false; }
+    fill.forEach(function (x) { const it = itemByKey(x.f._it.key) || x.f._it; pushCount(it, it.locs.map(function (l) { return l.name === S.st.map ? { raw: x.raw, value: x.q.value } : { raw: '', value: Number(l.qty) || 0 }; }), {}); });
+    buzz(18); toast(fill.length > 1 ? '已盤點 ' + fill.length + ' 種藥' : fill[0].f._name + '　' + S.st.map + ' ' + fmtNum(fill[0].q.value), { kind: 'ok' });
+    return true;
   }
   const chevIcon = function () { return icon('chev'); };
 
@@ -270,7 +288,7 @@ views.map = (function () {
     track(el, e, function (ev) {
       st.x = ev.clientX; st.y = ev.clientY;
       if (!moved && Math.hypot(st.x - x0, st.y - y0) < 6) return;
-      if (!moved) { moved = true; el.classList.add('lift'); buzz(14); autoScroll(st, redo); }
+      if (!moved) { moved = true; el.classList.add('lift'); pill.classList.remove('on'); buzz(14); autoScroll(st, redo); }
       redo();
     }, function (ev, cancel) {
       drag = null; hideGhost(); el.classList.remove('lift'); void el.offsetWidth;
@@ -284,7 +302,7 @@ views.map = (function () {
   function startSize(e, id, el) {
     if (drag) return;
     e.preventDefault(); e.stopPropagation(); const b = MAP.get(id), w0 = b.w, h0 = b.h, before = JSON.stringify({ blocks: MAP.blocks, layers: MAP.layers }), hd = el.lastChild; let changed = false;
-    drag = { id: id }; el.classList.add('sizing');
+    drag = { id: id }; el.classList.add('sizing'); pill.classList.remove('on');
     track(hd, e, function (ev) {
       const r = map.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top, left = b.x * cw(), bot = top(b.layer) + layerH() - b.y * ch();
       const w = Math.min(MAP.cols - b.x, Math.max(2, Math.round((px - left) / cw()))), hh = Math.min(MAP.rows - b.y, Math.max(1, Math.round((bot - py) / ch())));
@@ -370,28 +388,48 @@ views.map = (function () {
     }
     if (best) { b.x = best.x; b.w = best.w; b.h = best.h; }
   }
+  let held = null; // 換藥時先收起設定卡片，已經打的數量留著
   function blockSheet(id, tip) {
     const b0 = MAP.get(id); if (!b0) return;
     const body = h('div', { style: 'padding-bottom:calc(10px + env(safe-area-inset-bottom, 0px))' });
-    const s = openSheet({ title: MAP.label(b0), sub: '第 ' + b0.layer + ' 層', body: body, onclose: function () { draw(); } });
+    const draft = held && held.id === id ? held.v : {}, err = h('div.err'); held = null; let fields = [];
+    const pad = numPad({ fields: function () { return fields; }, onsubmit: send }); pad.go.textContent = '送出數量';
+    const sendBtn = h('button.btn.fill.sendq', { type: 'button', onclick: send }, '送出數量');
+    const typed = function () { const any = fields.some(function (f) { return f.value.trim(); }); sendBtn.classList.toggle('hidden', !any); return any; };
+    // 數字鍵只在填數量時出現，不擋住下面的設定
+    body.addEventListener('focusin', function (e) { const on = fields.indexOf(e.target) >= 0; s.el.classList.toggle('typing', on); if (on) { const sb = s.el.querySelector('.sbody'), r = e.target.getBoundingClientRect(), o = sb.getBoundingClientRect(); if (r.bottom > o.bottom - 8) sb.scrollTop += r.bottom - o.bottom + 60; else if (r.top < o.top + 8) sb.scrollTop -= o.top - r.top + 40; } });
+    body.addEventListener('focusout', function () { setTimeout(function () { if (fields.indexOf(document.activeElement) < 0) s.el.classList.remove('typing'); }, 30); });
+    function send() { if (s.closed || !sendQty(fields, err)) return; Object.keys(draft).forEach(function (k) { delete draft[k]; }); if (document.activeElement) document.activeElement.blur(); again(); }
+    /** 關掉時還有沒送出的數量：問一下，不要默默丟掉 */
+    async function leave(why) {
+      const left = fields.filter(function (f) { return f.value.trim(); }); if (!left.length || why === 'del') return;
+      if (why === 'pick') { held = { id: id, v: draft }; return; }
+      const good = left.filter(function (f) { return evalQty(f.value.trim()).ok; }); if (!good.length) { toast('數量沒有送出：算式不完整', { kind: 'bad' }); return; }
+      if (await ask('數量還沒送出', good.map(function (f) { return f._name + '　' + f.placeholder + ' → ' + fmtNum(evalQty(f.value.trim()).value); }).join('\n'), [{ text: '不要送', red: true, value: false }, { text: '送出', value: true }])) { sendQty(good, err); draw(); }
+    }
+    const s = openSheet({ title: MAP.label(b0), sub: '第 ' + b0.layer + ' 層', keys: true, body: body, foot: pad.el, onclose: function (why) { draw(); leave(why); } });
+    s.el.classList.add('opt');
     const again = function () { const b = MAP.get(id); if (!b) { s.close(); return; } s.setTitle(MAP.label(b), '第 ' + b.layer + ' 層'); fill(b); draw(); };
     const step = function (label, val, on) { return h('div.qrow', null, h('div.m', null, h('div.t', null, label)), h('div.stepper', null, h('button', { type: 'button', 'aria-label': label + '減', onclick: function () { on(-1); } }, '−'), h('span', null, val), h('button', { type: 'button', 'aria-label': label + '加', onclick: function () { on(1); } }, '+'))); };
     const size = function (dw, dh) { const b = MAP.get(id), w = b.w + dw, hh = b.h + dh; if (w < 2 || hh < 1) return; if (!MAP.free(b.layer, b.x, b.y, w, hh, id)) { const p = dw > 0 && b.x > 0 && MAP.free(b.layer, b.x - 1, b.y, w, hh, id); if (!p) { toast('旁邊沒有空間了', { kind: 'bad' }); return; } MAP.snap(); b.x--; } else MAP.snap(); b.w = w; b.h = hh; MAP.touch(b); MAP.settle(b.layer); MAP.changed(); buzz(6); again(); };
     function fill(b) {
       const list = MAP.drugs(b), pick = function (i) { s.close('pick'); setTimeout(function () { nameSheet(id, false, i); }, 200); };
       const change = function (f) { MAP.snap(); const n = MAP.get(id), l = MAP.drugs(n); f(l); MAP.setDrugs(n, l); MAP.touch(n); MAP.changed(); buzz(6); again(); };
+      fields = []; err.textContent = '';
       const rows = list.map(function (d, i) {
-        const it = d.key ? itemByKey(d.key) : null;
-        return h('div.drow', null, h('button.m', { type: 'button', 'aria-label': '換掉 ' + d.name, onclick: function () { pick(i); } }, h('div.t', null, d.name), h('div.s', null, it ? splitLabel(it.label).name : d.key ? (S.items ? '這個藥已經不在後庫存' : '') : '自訂名稱，沒有連到藥品')),
+        const it = d.key ? itemByKey(d.key) : null, q = qtyField(d, pad, err);
+        if (q) { fields.push(q.f); q.f.addEventListener('input', function () { draft[d.key] = q.f.value; typed(); }); if (draft[d.key]) { q.f.value = draft[d.key]; q.f.dispatchEvent(new Event('input')); } }
+        return h('div.drow', null, h('button.m', { type: 'button', 'aria-label': '換掉 ' + d.name, onclick: function () { pick(i); } }, h('div.t', null, d.name + ' ', h('span.swap', null, '更換')), q ? q.sub : h('div.s', null, it ? '' : d.key ? (S.items ? '這個藥已經不在後庫存' : '藥品清單載入中') : '自訂名稱，沒有連到藥品')),
+          q ? q.f : null,
           i ? h('button.ib', { type: 'button', 'aria-label': d.name + ' 往上移', onclick: function () { change(function (l) { l.splice(i - 1, 0, l.splice(i, 1)[0]); }); } }, icon('down', 'up')) : null,
-          list.length > 1 ? h('button.ib', { type: 'button', 'aria-label': '從這箱拿掉 ' + d.name, onclick: function () { change(function (l) { l.splice(i, 1); }); } }, icon('x')) : null);
+          list.length > 1 ? h('button.ib', { type: 'button', 'aria-label': '從這箱拿掉 ' + d.name, onclick: function () { delete draft[d.key]; change(function (l) { l.splice(i, 1); }); } }, icon('x')) : null);
       });
-      if (list.length < MAXD) rows.push(h('button.row.addrow', { type: 'button', onclick: function () { pick(list.length); } }, icon('plus'), list.length ? '同一箱再加一種藥' : '選藥品或取名'));
+      if (list.length < MAXD) rows.push(h('button.row.addrow', { type: 'button', onclick: function () { pick(list.length); } }, icon('plus'), list.length ? '同一箱再加一種藥（' + list.length + '／' + MAXD + '）' : '選藥品或取名'));
       body.textContent = '';
-      add(body, [tip ? h('div.hint', null, tip) : null, h('div.hd', null, h('span', null, '箱子裡的藥'), h('span', null, list.length + '／' + MAXD)), h('div.group', null, rows),
+      add(body, [tip ? h('div.hint', null, tip) : null, h('div.hd', null, h('span', null, '箱子裡的藥'), h('span', null, fields.length ? S.st.map + '數量' : '')), h('div.group', null, rows), err, sendBtn,
         h('div.hd', null, '大小'), h('div.group', null, step('寬', b.w, function (d) { size(d, 0); }), step('高', b.h, function (d) { size(0, d); })), h('div.hd', null, '顏色'),
         h('div.group', null, h('div.dots', null, HUES.map(function (hu, i) { return h('button', { type: 'button', class: b.color === i ? 'on' : '', style: '--h:' + hu, 'aria-label': '顏色 ' + (i + 1), onclick: function () { MAP.snap(); const n = MAP.get(id); n.color = i; MAP.touch(n); MAP.changed(); buzz(6); again(); } }); }))),
-        h('div.btns', { style: 'margin-top:18px' }, h('button.btn', { type: 'button', onclick: function () { copy(id); s.close(); } }, '複製一個'), h('button.btn.red', { type: 'button', onclick: function () { s.close(); del(id); } }, '刪除'))]);
+        h('div.btns', { style: 'margin-top:18px' }, h('button.btn', { type: 'button', onclick: function () { copy(id); s.close(); } }, '複製一個'), h('button.btn.red', { type: 'button', onclick: function () { s.close('del'); del(id); } }, '刪除'))]); typed();
     }
     fill(b0); if (editing) GUIDE.sheet(['block'], s);
   }

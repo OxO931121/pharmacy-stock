@@ -30,6 +30,7 @@ const ICONS = {
   barcode: '<path d="M3 8V6a3 3 0 0 1 3-3h2M16 3h2a3 3 0 0 1 3 3v2M21 16v2a3 3 0 0 1-3 3h-2M8 21H6a3 3 0 0 1-3-3v-2M7 8v8M10 8v8M13.5 8v8M17 8v8"/>',
   map: '<path d="M4 4v16M20 4v16M4 10h16M4 17h16M7 10V6.5h4V10M13.5 10V5H17v5M7 17v-4h6v4M15 17v-3h3"/>',
   cal: '<path d="M6 5h12a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3ZM3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',
+  edit: '<path d="M4 20h4L19 9a2.1 2.1 0 0 0-3-3L5 17l-1 3ZM14 8l3 3"/>',
   more: '<path d="M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18Z"/><path d="M8 12h.01M12 12h.01M16 12h.01" stroke-width="2.6"/>',
   search: '<path d="M10.5 17a6.5 6.5 0 1 0 0-13 6.5 6.5 0 0 0 0 13ZM20 20l-4.7-4.7"/>',
   x: '<path d="M5 5l14 14M19 5 5 19" stroke-width="3"/>', chev: '<path d="M8 4l8 8-8 8" stroke-width="2.6"/>', down: '<path d="M4 8l8 8 8-8" stroke-width="3"/>',

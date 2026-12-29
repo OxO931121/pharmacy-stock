@@ -36,7 +36,7 @@ const GUIDE = (function () {
       { el: c('.name'), title: '點藥名看完整資料', text: '要改其他位置的數量或效期，點藥名進去。' },
     ],
     block: [
-      { el: c('.group'), title: '箱子裡放什麼', text: '一箱最多放 3 種藥。點名稱可以換，兩種以上時，箭頭調順序、叉叉拿掉。' },
+      { el: c('.group'), title: '箱子裡放什麼', text: '一箱最多放 3 種藥。點名稱可以換藥，右邊填架上的數量，填完按「送出數量」才會存。' },
       { el: c('.stepper'), title: '大小可以在這裡微調', text: '也可以關掉這張卡片，直接拉方塊右上角的藍點。', of: '.group' },
     ],
     map: [
@@ -46,7 +46,7 @@ const GUIDE = (function () {
     ],
     edit: [
       { el: q('.tray .chip:nth-child(2)'), also: q('#v-map .layer'), title: '把方塊拖到架上', text: '按住往上拖，放開就會落在層板上，也可以疊起來。放好後選是哪個藥。', demo: function () { const a = center(q('.tray .chip:nth-child(2)')()), b = center(q('#v-map .layer')()); return [a, { x: b.x, y: b.y + 20 }]; } },
-      { el: function () { return blk() || document.querySelector('#v-map .layer'); }, title: '移動和調整大小', text: '拖方塊可以換位置、換層。點一下選起來後，拉右上角的藍點改大小；再點一下可以換顏色、刪除，或在同一箱加第 2、3 種藥。' },
+      { el: function () { return blk() || document.querySelector('#v-map .layer'); }, title: '移動和調整大小', text: '拖方塊可以換位置、換層。點一下選起來後，拉右上角的藍點改大小，按「編輯內容」改藥品、數量和顏色。' },
       { el: q('.tray .line'), title: '放錯了按「復原」', text: '可以一步一步退回去。排好按「完成」，會自動存檔。' },
     ],
     prod: [

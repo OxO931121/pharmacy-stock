@@ -242,3 +242,10 @@ button.big { display: flex; align-items: center; justify-content: space-between;
 .addrow { color: var(--blue); font-weight: 500; gap: 8px; } .addrow svg { width: 20px; height: 20px; }
 .hint.spot { flex-wrap: nowrap; } .hint.spot span { flex: 0 1 auto; min-width: 0; } .hint.spot svg, .hint.spot .link { flex: none; }
 .blk .q { white-space: nowrap; }
+
+/* 選起來的方塊：編輯內容 */
+.pill2 { position: absolute; left: 0; top: 0; z-index: 8; display: flex; align-items: center; gap: 5px; height: 36px; padding: 0 14px 0 11px; border-radius: 18px; background: var(--blue); color: #fff; font-size: 14.5px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); opacity: 0; pointer-events: none; transition: transform .45s var(--ios), opacity .2s; } .pill2.on { opacity: 1; pointer-events: auto; } .pill2 svg { width: 17px; height: 17px; } .pill2:active { filter: brightness(.88); }
+.sheet.opt .sfoot { display: none; } .sheet.opt.typing .sfoot { display: block; }
+.drow .qin { width: 74px; margin-right: 4px; flex: none; } .drow .ib { width: 38px; } .drow .m .s:empty { display: none; } .swap { display: inline-block; margin-left: 2px; font-size: 12.5px; font-weight: 500; color: var(--blue); white-space: nowrap; }
+.sendq { margin-top: 10px; } .sendq.hidden { display: none; } .sheet.opt.typing .sendq { display: none; }
+.alertBox p { white-space: pre-line; }
