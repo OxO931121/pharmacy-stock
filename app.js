@@ -1,0 +1,478 @@
+/* 主程式：連線、資料、送出佇列、藥品盤點、條碼綁定、換分店 */
+'use strict';
+
+/* ---------- 手機上的儲存（存不進去也能用，只是重開要重新載入） ---------- */
+const store = {
+  get: function (k, d) { try { const v = localStorage.getItem('ps.' + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
+  set: function (k, v) { try { localStorage.setItem('ps.' + k, JSON.stringify(v)); return true; } catch (e) { return false; } },
+  del: function (k) { try { localStorage.removeItem('ps.' + k); } catch (e) { /* 略過 */ } },
+};
+
+/* ---------- 後台 ---------- */
+let KEY = '';
+function ApiError(msg, code) { const e = new Error(msg); e.code = code; return e; }
+/** 呼叫後台。code：net＝連不上、key＝密鑰失效、error＝後台說不行 */
+async function api(fn) {
+  const args = [].slice.call(arguments, 1);
+  const ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, 60000);
+  let r;
+  try {
+    const res = await fetch(CONFIG.api, { method: 'POST', body: JSON.stringify({ key: KEY, fn: fn, args: args }), credentials: 'omit', redirect: 'follow', signal: ctl.signal });
+    r = JSON.parse(await res.text());
+  } catch (e) { throw ApiError('連不上，請檢查網路', 'net'); } finally { clearTimeout(timer); }
+  if (r.ok) return r.result;
+  if (r.code === 'key') { keyLost(); }
+  throw ApiError(r.error || '後台沒有回應', r.code || 'error');
+}
+
+/* ---------- 狀態 ---------- */
+const S = {
+  stores: [], test: false, st: null, view: 'count',
+  items: null, itemsAt: 0, prod: null, prodAt: 0, loading: {}, online: true, log: [],
+};
+const views = {}; // 每個分頁：{ el, show(), hide(), render() }
+
+function nowText() { const d = new Date(), p = function (n) { return String(n).padStart(2, '0'); }; return d.getFullYear() + '/' + p(d.getMonth() + 1) + '/' + p(d.getDate()) + ' ' + p(d.getHours()) + ':' + p(d.getMinutes()); }
+function timeText(t) {
+  if (!t) return '還沒盤過';
+  const n = nowText();
+  return t.slice(0, 10) === n.slice(0, 10) ? '今天 ' + t.slice(11, 16) : (t.slice(0, 4) === n.slice(0, 4) ? t.slice(5) : t.slice(0, 10));
+}
+function qtyText(q) { return q === '' || q === null || q === undefined ? '—' : String(q); }
+
+/* ---------- 送出佇列：按下去畫面馬上好，背景依序送；斷線、關掉再開都會繼續送 ----------
+ * 盤點是「把庫存改成這個數字」，重送不會重複加，所以重試是安全的 */
+const Q = { jobs: [], running: false, timer: 0, wait: 0 };
+const OLD_MS = 6 * 3600 * 1000; // 放超過 6 小時的不自動送：這段時間同事可能盤過了
+function saveQ() { store.set('queue', Q.jobs); store.set('log', S.log.slice(0, 60)); renderStatus(); }
+function enqueue(job) {
+  job.id = Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+  job.at = Date.now(); job.time = nowText(); job.state = 'wait'; job.tries = 0;
+  Q.jobs.push(job);
+  S.log.unshift({ id: job.id, store: job.store, kind: job.kind, title: job.title, detail: job.detail, key: job.key, time: job.time, state: 'wait' });
+  S.log = S.log.slice(0, 60);
+  saveQ(); renderLog(job.id); pump();
+}
+function logOf(id) { return S.log.filter(function (l) { return l.id === id; })[0] || {}; }
+async function pump() {
+  clearTimeout(Q.timer);
+  if (Q.running) return;
+  const job = Q.jobs.filter(function (j) { return j.state === 'wait'; })[0];
+  if (!job) { renderStatus(); return; }
+  if (Date.now() - job.at > OLD_MS && !job.sure) { job.state = 'old'; logOf(job.id).state = 'old'; saveQ(); renderLog(); pump(); return; }
+  Q.running = true; renderStatus();
+  let r = null, err = null;
+  try { r = await api.apply(null, [job.fn].concat(job.args)); } catch (e) { err = e; }
+  Q.running = false;
+  const line = logOf(job.id);
+  if (err && (err.code === 'net' || err.code === 'key')) { // 連不上：留著，慢慢重試
+    S.online = err.code === 'key'; job.tries++;
+    Q.wait = Math.min(30000, 1500 * Math.pow(1.7, job.tries)); Q.timer = setTimeout(pump, Q.wait);
+    saveQ(); return;
+  }
+  if (err && ++job.tries < 3) { Q.timer = setTimeout(pump, 1200 * job.tries); saveQ(); return; }
+  S.online = true;
+  Q.jobs = Q.jobs.filter(function (j) { return j !== job; });
+  if (err || !r || !r.ok) {
+    line.state = 'bad'; line.err = err ? err.message : String(r && (r.status || r.message) || '沒有寫入').replace(/^[❓⚠️\s]+/, '');
+    toast((job.title || '這筆') + ' 沒有寫入：' + line.err, { kind: 'bad' });
+    if (job.store === cur()) { if (job.kind === 'prod') loadProd(true); else loadItems(true); }
+  } else { line.state = 'ok'; if (job.kind === 'prod') doneProd(job, r, line); else doneCount(job, r, line); later(job, r); }
+  saveQ(); renderLog(job.id); pump();
+}
+/** 連續盤點停下來 4 秒後，請後台整理叫貨清單／重畫商品表（不用等它） */
+const tidy = {};
+function later(job, r) {
+  const k = job.kind + job.store, t = tidy[k] = tidy[k] || { n: false };
+  t.n = t.n || !!(r && r.newProduct); clearTimeout(t.timer);
+  t.timer = setTimeout(function go() {
+    if (Q.running || Q.jobs.some(function (j) { return j.state === 'wait'; })) { t.timer = setTimeout(go, 4000); return; }
+    const p = job.kind === 'prod' ? api('apiFitLayout', job.store, t.n) : api('apiRefreshOrders', job.store); t.n = false; p.catch(function () { /* 下次盤點會再做 */ });
+  }, 4000);
+}
+window.addEventListener('online', function () { Q.jobs.forEach(function (j) { j.tries = Math.min(j.tries, 1); }); pump(); syncAll(); });
+window.addEventListener('offline', function () { S.online = false; renderStatus(); });
+
+function cur() { return S.st ? S.st.id : ''; }
+
+/* ---------- 資料：先用手機上存的，再到背景更新 ---------- */
+async function loadItems(force) {
+  const id = cur();
+  if (!S.st || !S.st.hasDrugs || (S.loading.items && !force)) return;
+  const tag = S.loading.items = {}; renderStatus();
+  try {
+    const d = await api('apiItems', id);
+    if (id !== cur() || S.loading.items !== tag) return;
+    S.items = d; S.itemsAt = Date.now(); S.online = true; reapply(); store.set(id + '.items', d);
+    refreshViews();
+  } catch (e) { if (id === cur()) { if (e.code === 'net') S.online = false; if (!S.items) S.itemsErr = e.message; refreshViews(); } }
+  finally { if (S.loading.items === tag) { S.loading.items = null; renderStatus(); if (views[S.view] && !S.items) views[S.view].render(); } }
+}
+async function loadProd(force) {
+  const id = cur();
+  if (!S.st || !S.st.hasProducts || (S.loading.prod && !force)) return;
+  const tag = S.loading.prod = {}; renderStatus();
+  try {
+    const d = await api('apiProducts', id);
+    if (id !== cur() || S.loading.prod !== tag) return;
+    S.prod = d; S.prodAt = Date.now(); S.online = true; reapplyProd(); store.set(id + '.prod', d); refreshViews();
+  } catch (e) { if (id === cur() && e.code === 'net') S.online = false; }
+  finally { if (S.loading.prod === tag) { S.loading.prod = null; renderStatus(); } }
+}
+function syncAll() { if (!S.st) return; loadItems(); loadProd(); if (S.st.map) loadMap(); }
+function refreshViews() { Object.keys(views).forEach(function (k) { if (k === S.view) views[k].render(); else views[k].dirty = true; }); }
+document.addEventListener('visibilitychange', function () {
+  if (document.hidden || !S.st) return;
+  pump(); if (Date.now() - Math.max(S.itemsAt, S.prodAt) > 60000) syncAll();
+});
+
+function itemByKey(key) { return S.items ? S.items.items.filter(function (i) { return i.key === key; })[0] || null : null; }
+/** 還沒送出的盤點：重新載入清單後，把畫面上的數量改回剛剛填的 */
+function reapply() { Q.jobs.forEach(function (j) { if (j.kind === 'count' && j.store === cur() && j.state === 'wait') { const it = itemByKey(j.key); if (it) { it.qty = j.after.qty; if (j.after.locs) it.locs = j.after.locs; } } }); }
+
+/* ---------- 狀態列 ---------- */
+function renderStatus() {
+  const n = Q.jobs.filter(function (j) { return j.state === 'wait'; }).length, m = typeof MAP !== 'undefined' && MAP.pending();
+  const busy = Q.running || S.loading.items || S.loading.prod;
+  let cls = '', t = '';
+  if (!S.online || navigator.onLine === false) { cls = 'bad'; t = '離線中' + (n || m ? '，' + (n ? n + ' 筆' : '位置圖') + '存在手機，連上會自動送' : '，先顯示上次的資料'); }
+  else if (n) { cls = 'busy'; t = n + ' 筆送出中…'; }
+  else if (m) { cls = 'busy'; t = '位置圖儲存中…'; }
+  else if (busy) { cls = 'busy'; t = S.items || S.prod ? '更新中…' : '載入中…'; }
+  else { const at = Math.max(S.itemsAt, S.prodAt); t = at ? '已同步' : '等待同步'; if (!at) cls = 'wait'; }
+  document.querySelectorAll('.status').forEach(function (s) { s.className = 'status ' + cls; s.lastChild.textContent = t; });
+}
+function header(title, extra) {
+  const btn = h('button.storeBtn', { type: 'button', onclick: chooseStore, 'aria-label': '切換分店' }, h('span.storeName', null, S.st ? S.st.label : ''), icon('down'));
+  return [h('div.top', null, h('h1', null, title), S.test ? h('span.testTag', null, '測試版') : null, extra || null, btn),
+    h('button.status', { type: 'button', 'aria-label': '同步狀態，點一下重新同步', onclick: function () { S.online = true; pump(); syncAll(); renderStatus(); } }, h('i'), h('span', null, ''))];
+}
+const chev = function () { return icon('chev', 'chev'); };
+
+/* ========== 藥品盤點 ========== */
+views.count = (function () {
+  const v = { el: null };
+  let list, camBox, sb, scanner;
+  v.build = function () {
+    scanner = createScanner({ label: '掃藥盒條碼', onfound: function (code) { sb.set(''); v.lookup(code, true); } });
+    sb = searchBox('藥名、代號、健保碼或條碼', function () { v.render(); }, function (t) { if (t) v.lookup(t); });
+    list = h('div'); camBox = h('div', null, scanner.el);
+    v.scanner = scanner;
+    v.el = h('section.view', { id: 'v-count' }, h('div.wrap', null, header('藥品盤點'), camBox,
+      h('div.camAlt', null, h('button.link', { type: 'button', onclick: async function () { const c = await photoCode(); if (c) v.lookup(c); } }, '鏡頭不能用？拍照辨識')), sb.el, list));
+    return v.el;
+  };
+  v.show = function () { v.render(); };
+  v.hide = function () { scanner.stop(); };
+  v.clear = function () { sb.set(''); }; // 送出後清掉搜尋，直接看到剛剛那筆
+  v.render = function (newId) {
+    const text = sb.input.value.trim();
+    list.textContent = '';
+    if (text) {
+      if (!S.items) { list.appendChild(h('div.empty', null, S.loading.items ? '藥品清單載入中…' : S.itemsErr || '還沒有藥品清單，連上網路後會自動載入')); return; }
+      const found = searchItems(S.items.items, text, 40);
+      if (!found.length) {
+        list.appendChild(h('div.empty', null, isBarcodeLike(text) ? '這個條碼還沒綁過藥品' : '找不到「' + text + '」，藥名、英文名、代號打一部分都可以'));
+        if (isBarcodeLike(text)) list.appendChild(h('button.btn', { type: 'button', onclick: function () { v.lookup(text); } }, '綁定這個條碼'));
+        return;
+      }
+      list.appendChild(h('div.group', null, found.map(itemRow)));
+      return;
+    }
+    const mine = S.log.filter(function (l) { return l.store === cur() && l.kind !== 'prod'; });
+    if (!mine.length) {
+      list.appendChild(h('div.empty', null, S.items ? '掃條碼或打藥名開始盤點。盤過的會列在這裡' : S.loading.items ? '第一次使用，正在載入藥品清單…' : S.itemsErr || ''));
+      if (!S.items && !S.loading.items && S.itemsErr) list.appendChild(h('button.btn', { type: 'button', onclick: function () { S.itemsErr = ''; loadItems(); v.render(); } }, '再試一次'));
+      return;
+    }
+    const today = nowText().slice(0, 10), n = mine.filter(function (l) { return l.time.slice(0, 10) === today; }).length;
+    list.appendChild(h('div.hd', null, h('span', null, '最近盤點'), h('span', null, n ? '今天 ' + n + ' 筆' : '')));
+    list.appendChild(h('div.group', null, mine.slice(0, 30).map(function (l) { return logRow(l, l.id === newId); })));
+  };
+  /** 條碼、代號或藥名 → 打開那個藥 */
+  v.lookup = async function (code, fromCam) {
+    const again = function () { scanner.resume(); };
+    if (!S.items) {
+      toast('藥品清單載入中，請稍等…'); await loadItems();
+      if (!S.items) { toast('藥品清單還沒載入，連上網路再試', { kind: 'bad' }); again(); return; }
+    }
+    let r = lookupItem(S.items, code);
+    if ((r.state === 'new' || r.state === 'stale') && S.online) { // 同事可能剛綁好：再問一次後台
+      const close = toast('查詢新條碼…', { ms: 15000 });
+      try { const s = await api('apiLookup', cur(), code); if (s.state === 'ok') { S.items.codes[norm(code)] = s.item.key; r = { state: 'ok', item: itemByKey(s.item.key) || s.item }; } } catch (e) { /* 照新條碼處理 */ }
+      close();
+    }
+    if (r.state === 'ok') openItem(r.item, { code: isBarcodeLike(code) ? code : '', onclose: again });
+    else if (r.state === 'multi') pickItem({ title: '選一個藥', sub: '找到 ' + r.cands.length + ' 個', cands: r.cands, onpick: function (it) { openItem(it, { onclose: again }); }, oncancel: again });
+    else if (r.state === 'new' || r.state === 'stale') pickItem({ title: '這是哪個藥？', sub: '新條碼 ' + code + '，選好之後就會記住', onpick: function (it) { openItem(it, { code: code, pick: it.key, onclose: again }); }, oncancel: again });
+    else { toast('找不到「' + code + '」', { kind: 'bad' }); again(); }
+  };
+  return v;
+})();
+
+function itemRow(it) {
+  const l = splitLabel(it.label);
+  return h('button.row', { type: 'button', onclick: function () { if (document.activeElement) document.activeElement.blur(); openItem(it, {}); } },
+    h('div.m', null, h('div.t', null, l.name), h('div.s', null, l.unit || '沒有包裝單位')), h('span.v.big', null, qtyText(it.qty)), chev());
+}
+function logRow(l, isNew) {
+  const st = l.state === 'ok' ? tick(!isNew) : l.state === 'wait' ? h('span.spin') : h('span.bang', null, '!');
+  const sub = l.state === 'bad' ? '沒有寫入：' + (l.err || '') : l.state === 'old' ? '放太久了，還沒送出，點一下決定' : l.detail;
+  return h('button.row', { type: 'button', class: isNew ? 'in' : '', onclick: function () { tapLog(l); } }, h('span.ic', null, st),
+    h('div.m', null, h('div.t', null, l.title), h('div.s', { class: l.state === 'bad' || l.state === 'old' ? 'm-red' : '' }, sub)), h('span.s.num', { style: 'font-size:13px;color:var(--text3)' }, timeText(l.time)));
+}
+async function tapLog(l) {
+  if (l.state === 'old') {
+    const job = Q.jobs.filter(function (j) { return j.id === l.id; })[0];
+    const a = await ask('要送出這筆嗎？', l.title + '（' + l.detail + '）是 ' + timeText(l.time) + ' 填的，這段時間可能有人盤過了。', [{ text: '丟掉', red: true, value: 'drop' }, { text: '照樣送出', value: 'send' }]);
+    if (!job) return;
+    if (a === 'send') { job.sure = true; job.state = 'wait'; l.state = 'wait'; } else { Q.jobs = Q.jobs.filter(function (j) { return j !== job; }); S.log = S.log.filter(function (x) { return x !== l; }); }
+    saveQ(); renderLog(); pump(); return;
+  }
+  if (l.kind === 'prod') { const p = S.prod && prodByKey(l.key); if (p) openProduct(p); else toast('找不到這個商品', { kind: 'bad' }); return; }
+  const it = itemByKey(l.key); if (it) openItem(it, {}); else toast('找不到這個藥，可能已經從後庫存移除', { kind: 'bad' });
+}
+function renderLog(id) { if (S.view === 'count' && views.count.el) views.count.render(id); if (S.view === 'prod' && views.prod.el) views.prod.render(id); }
+
+/* ---------- 一個藥的盤點卡片 ---------- */
+/** opt = { code: 掃到的條碼, pick: 新條碼要綁的藥, loc: 先跳到哪個庫位, onclose } */
+function openItem(it, opt) {
+  opt = opt || {};
+  const l = splitLabel(it.label), locs = it.locs && it.locs.length ? it.locs : null;
+  const fields = [], rows = [], total = h('b', null, qtyText(it.qty)), err = h('div.err');
+  const pad = numPad({ fields: function () { return fields.concat([exp]); }, onsubmit: submit });
+  const add1 = function (name, sub, ph, loc) {
+    const f = numField({ placeholder: ph, 'aria-label': name + '的數量' }); f.dataset.loc = loc || '';
+    f.addEventListener('input', update); f.addEventListener('keydown', pad.enter); pad.watch(f); fields.push(f);
+    const s = h('div.s', null, sub); rows.push(h('div.qrow', null, h('div.m', null, h('div.t', null, name), s), f));
+    f._sub = s; f._txt = sub;
+  };
+  if (locs) locs.forEach(function (x) { add1(x.name, (x.time ? '上次 ' + timeText(x.time) : '還沒盤過'), fmtNum(x.qty), x.name); });
+  else add1('數量', '目前 ' + qtyText(it.qty), qtyText(it.qty));
+  const exp = numField({ placeholder: '選填', 'aria-label': '效期' }); exp.addEventListener('keydown', pad.enter); pad.watch(exp);
+  const expSub = h('div.s', null, '例如 2703 = 2027.03');
+  exp.addEventListener('input', function () { const e = exp.value.trim() ? parseExp(exp.value) : null; expSub.textContent = !e ? '例如 2703 = 2027.03' : e.ok ? '→ ' + e.value + '　' + monthsText(monthsLeft(e.value)) : e.error; expSub.className = 's' + (e && !e.ok ? ' m-red' : ''); exp.classList.remove('bad'); });
+  const hints = [];
+  if (opt.pick) hints.push(h('div.hint', null, icon('barcode', 'ic'), '送出後會記住條碼 ' + opt.code));
+  else if (it.barcodes && !it.barcodes.length) hints.push(h('div.hint', null, '還沒綁條碼', h('button.link', { type: 'button', onclick: function () { bindSheet(it); } }, '現在綁定')));
+  const spots = S.st.map && typeof MAP !== 'undefined' ? MAP.find(it.key) : [];
+  if (spots.length) hints.push(h('div.hint', null, icon('pin', 'ic'), S.st.map + '第 ' + spots.map(function (b) { return b.layer; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).join('、') + ' 層', h('button.link', { type: 'button', onclick: function () { s.close('map'); go('map'); MAP.reveal(it.key); } }, '看位置')));
+  const s = openSheet({ title: l.name, sub: l.unit, keys: true, onclose: function (why) { if (opt.onclose && why !== 'map') opt.onclose(); },
+    body: [hints, h('div.group', null, rows), locs ? h('div.total', null, h('span', null, '合計'), total) : null, err, h('div.group', { style: 'margin-top:10px' }, h('div.qrow', null, h('div.m', null, h('div.t', null, '效期'), expSub), exp))], foot: pad.el });
+  const first = fields.filter(function (f) { return opt.loc && f.dataset.loc === opt.loc; })[0] || fields[0];
+  setTimeout(function () { if (!s.closed) first.focus({ preventScroll: true }); }, 60);
+
+  function read() { return fields.map(function (f, i) { const raw = f.value.trim(), q = raw ? evalQty(raw) : { ok: true, value: locs ? Number(locs[i].qty) || 0 : null }; return { f: f, raw: raw, ok: q.ok, value: q.value, error: q.error }; }); }
+  function update() {
+    err.textContent = '';
+    const v = read();
+    v.forEach(function (x) { const calc = x.raw && !/^\d+(\.\d+)?$/.test(x.raw); x.f.classList.remove('bad'); x.f._sub.textContent = calc ? (x.ok ? '＝ ' + fmtNum(x.value) : x.error) : x.f._txt; x.f._sub.className = 's' + (calc && !x.ok ? ' m-red' : ''); });
+    if (!locs) return;
+    const all = v.every(function (x) { return x.ok; }), t = all ? fmtNum(v.reduce(function (a, x) { return a + x.value; }, 0)) : '—';
+    if (total.textContent !== t) { total.textContent = t; total.classList.remove('bump'); void total.offsetWidth; total.classList.add('bump'); }
+  }
+  function submit() {
+    if (s.closed) return;
+    const v = read(), bad = v.filter(function (x) { return !x.ok; })[0], e = exp.value.trim() ? parseExp(exp.value) : null;
+    if (bad) { bad.f.classList.add('bad'); shake(bad.f); bad.f.focus(); err.textContent = '數量看不懂：' + bad.error; return; }
+    if (!v.some(function (x) { return x.raw; })) { shake(fields[0]); fields[0].focus(); err.textContent = locs ? '請至少填一個庫位的數量' : '請輸入數量'; return; }
+    if (e && !e.ok) { exp.classList.add('bad'); shake(exp); exp.focus(); err.textContent = '效期' + e.error; return; }
+    const sum = Number(fmtNum(v.reduce(function (a, x) { return a + (x.value || 0); }, 0))), t = nowText(), old = it.qty;
+    let send = null, after = { qty: String(sum) };
+    if (locs) { send = {}; v.forEach(function (x, i) { send[locs[i].name] = x.raw; }); after.locs = v.map(function (x, i) { return { name: locs[i].name, qty: x.value, time: x.raw ? t : locs[i].time }; }); }
+    const live = itemByKey(it.key) || it; live.qty = after.qty; if (after.locs) live.locs = after.locs;
+    if (opt.pick && S.items) { S.items.codes[norm(opt.code)] = it.key; if (live.barcodes && live.barcodes.indexOf(opt.code) < 0) live.barcodes = live.barcodes.concat([opt.code]); }
+    store.set(cur() + '.items', S.items); if (S.view === 'count') views.count.clear();
+    enqueue({ store: cur(), kind: 'count', fn: 'apiSubmit', key: it.key, title: l.name, after: after,
+      detail: qtyText(old) + ' → ' + fmtNum(sum) + (locs ? '（' + v.map(function (x, i) { return locs[i].name + ' ' + fmtNum(x.value); }).join('、') + '）' : ''),
+      args: [cur(), opt.code || it.key, locs ? '' : v[0].raw, e ? e.value : '', opt.pick || '', send] });
+    buzz(18); s.close('sent');
+    if (S.view === 'map') { toast(l.name + '　' + fmtNum(sum), { kind: 'ok' }); views.map.render(); }
+  }
+  return s;
+}
+function doneCount(job, r, line) {
+  line.detail = r.oldQty + ' → ' + r.newQty + (r.locs ? '（' + r.locs.map(function (x) { return x.name + ' ' + fmtNum(x.qty); }).join('、') + '）' : '') + (/已綁定條碼/.test(r.status) ? '，已記住條碼' : '');
+  if (job.store !== cur()) return;
+  const more = Q.jobs.some(function (j) { return j.kind === 'count' && j.store === job.store && j.key === job.key; });
+  const it = itemByKey(job.key);
+  if (it && !more) { it.qty = r.newQty; if (r.locs) it.locs = r.locs; }
+  store.set(cur() + '.items', S.items);
+  if (Date.now() - S.itemsAt > 45000 && !Q.jobs.length) loadItems();
+}
+
+/* ---------- 選藥 ---------- */
+/** o = { title, sub, cands（沒給就用搜尋）, onpick, oncancel, extra } */
+function pickItem(o) {
+  let done = false;
+  const list = h('div', { style: 'min-height:42vh' });
+  const draw = function (arr, empty) { list.textContent = ''; if (o.extra) add(list, o.extra(sb ? sb.input.value.trim() : '')); if (!arr.length) { if (empty) list.appendChild(h('div.empty', null, empty)); return; }
+    list.appendChild(h('div.group', null, arr.map(function (it) { const l = splitLabel(it.label); return h('button.row', { type: 'button', onclick: function () { done = true; s.close('pick'); o.onpick(it); } }, h('div.m', null, h('div.t', null, l.name), h('div.s', null, l.unit)), o.badge ? o.badge(it) : h('span.v', null, qtyText(it.qty)), chev()); }))); };
+  const find = function (t) { const all = S.items ? S.items.items : []; draw(t ? searchItems(all, t, 40) : (o.all || []), t ? '找不到「' + t + '」' : o.empty || '打藥名、代號或健保碼'); };
+  const sb = o.cands ? null : searchBox('搜尋藥品', find, function (t) { const f = searchItems(S.items ? S.items.items : [], t, 2); if (f.length === 1) list.querySelector('.group .row').click(); });
+  const s = openSheet({ title: o.title, sub: o.sub, body: [sb ? sb.el : null, list], onclose: function () { if (!done && o.oncancel) o.oncancel(); } });
+  if (o.cands) draw(o.cands); else { find(''); setTimeout(function () { if (!s.closed) sb.input.focus({ preventScroll: true }); }, 380); }
+  return s;
+}
+
+/* ---------- 綁條碼 ---------- */
+function bindSheet(it, after) {
+  const l = splitLabel(it.label), have = h('div.hint'), inp = h('input.qin.txt', { type: 'text', inputMode: 'numeric', placeholder: '或手動輸入條碼', 'aria-label': '條碼', autocomplete: 'off' });
+  const showHave = function () { const b = (itemByKey(it.key) || it).barcodes || []; have.textContent = b.length ? '已綁定：' + b.join('、') : '還沒有綁定條碼'; };
+  const sc = createScanner({ label: '掃這個藥的條碼', onfound: save });
+  let busy = false;
+  const s = openSheet({ title: '綁定條碼', sub: l.name, onclose: function () { sc.stop(); if (after) after(); },
+    body: [have, sc.el, h('div.camAlt', null, h('button.link', { type: 'button', onclick: async function () { const c = await photoCode(); if (c) save(c); } }, '拍照辨識')), h('div.btns', null, inp, h('button.btn.fill', { type: 'button', style: 'flex:0 0 88px', onclick: function () { save(inp.value.trim()); } }, '儲存'))] });
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') save(inp.value.trim()); });
+  showHave();
+  async function save(raw, force) {
+    if (busy) return;
+    const g = parseGs1(raw), code = g ? g.gtin : raw;
+    if (!isBarcodeLike(code)) { shake(inp); toast('條碼是 8 到 14 位數字', { kind: 'bad' }); sc.resume(); return; }
+    busy = true; let r = null;
+    const close = toast('綁定中…', { ms: 60000 });
+    try { r = await api('apiBind', cur(), it.key, code, !!force); } catch (e) { close(); busy = false; toast('沒有綁定：' + e.message, { kind: 'bad' }); sc.resume(); return; }
+    close(); busy = false;
+    if (r.confirm) { const y = await ask('確定要綁定嗎？', r.message, [{ text: '取消', value: false }, { text: '綁定', value: true }]); if (y) return save(code, true); sc.resume(); return; }
+    if (!r.ok) { toast(r.message, { kind: 'bad' }); sc.resume(); return; }
+    if (S.items) { S.items.codes[norm(code)] = r.item.key; const m = itemByKey(r.item.key); if (m) m.barcodes = r.item.barcodes; S.items.items.forEach(function (x) { if (x !== m && x.barcodes) x.barcodes = x.barcodes.filter(function (b) { return b !== code; }); }); store.set(cur() + '.items', S.items); }
+    toast(r.already ? '這個條碼本來就綁在這個藥' : '已綁定，下次直接掃就找得到', { kind: 'ok' }); inp.value = ''; showHave(); s.close('ok');
+  }
+}
+
+/* ========== 更多 ========== */
+views.more = (function () {
+  const v = { el: null }; let body;
+  v.build = function () { body = h('div'); v.el = h('section.view', { id: 'v-more' }, h('div.wrap', null, header('更多'), body)); return v.el; };
+  v.show = function () { v.render(); };
+  v.render = function () {
+    body.textContent = '';
+    const row = function (t, s, on, right) { return h('button.row', { type: 'button', onclick: on }, h('div.m', null, h('div.t', null, t), s ? h('div.s', null, s) : null), right || null, chev()); };
+    const g = [];
+    if (S.st.hasDrugs) {
+      const un = S.items ? S.items.items.filter(function (i) { return i.barcodes && !i.barcodes.length; }) : null;
+      g.push(row('還沒綁條碼的藥', '一個一個掃，之後盤點直接掃就找得到', function () { unbound(); }, h('span.v', null, un ? un.length : '…')));
+      g.push(row('幫任何一個藥加條碼', '同一個藥可以綁好幾個條碼', function () { pickItem({ title: '選要綁條碼的藥', onpick: function (it) { bindSheet(it); }, badge: function (i) { return h('span.v', null, (i.barcodes || []).length + ' 個'); } }); }));
+    }
+    if (g.length) { body.appendChild(h('div.hd', null, '條碼')); body.appendChild(h('div.group', null, g)); }
+    body.appendChild(h('div.hd', null, '使用'));
+    body.appendChild(h('div.group', null, row('給同事用', '同事掃 QR code 就能用，不用登入', shareSheet), installRow(row), row('重新同步', S.itemsAt || S.prodAt ? '上次 ' + new Date(Math.max(S.itemsAt, S.prodAt)).toTimeString().slice(0, 5) : '還沒同步過', function () { S.online = true; pump(); syncAll(); toast('重新同步中…'); })));
+    body.appendChild(h('div.empty', { style: 'font-size:13px' }, (S.test ? '測試版：資料寫進「測試用副本」，不會改到正式庫存' : ''), h('br'), '網頁 ' + CONFIG.version + (S.version ? '　後台 ' + S.version : '')));
+  };
+  return v;
+})();
+function unbound() {
+  const un = (S.items ? S.items.items : []).filter(function (i) { return i.barcodes && !i.barcodes.length; });
+  if (!un.length) { toast(S.items ? '每個藥都綁好條碼了' : '藥品清單還在載入', { kind: S.items ? 'ok' : '' }); return; }
+  pickItem({ title: '還沒綁條碼', sub: '剩 ' + un.length + ' 個', all: un, onpick: function (it) { bindSheet(it, function () { views.more.render(); if (S.view === 'more') unbound(); }); }, badge: function (i) { return h('span.v', null, (i.barcodes || []).length ? '已綁' : ''); } });
+}
+let installEvt = null;
+window.addEventListener('beforeinstallprompt', function (e) { e.preventDefault(); installEvt = e; if (S.view === 'more') views.more.render(); });
+const standalone = function () { return (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches) || navigator.standalone === true; };
+const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+function installRow(row) {
+  if (standalone()) return null;
+  return row('加到手機桌面', '之後像 App 一樣點圖示就開', async function () {
+    if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice; if (r.outcome === 'accepted') installEvt = null; return; }
+    ask('加到手機桌面', isIOS ? '用 Safari 打開這頁，點下面的「分享」，選「加入主畫面」。' : '點瀏覽器右上角（或下方）的選單，選「加到主畫面」或「安裝應用程式」。', [{ text: '知道了', value: 1 }]);
+  });
+}
+function shareUrl() { return location.origin + location.pathname + '#k=' + KEY + (S.st ? '&s=' + encodeURIComponent(S.st.key) : ''); }
+async function shareSheet() {
+  const cv = h('canvas.qr', { 'aria-label': '給同事掃的 QR code' });
+  openSheet({ title: '給同事用', sub: '同事用手機相機掃這個 QR code 就能用', body: [cv, h('div.hint', { style: 'justify-content:center;text-align:center' }, '有這個連結就能改' + (S.test ? '測試版的' : '') + '庫存，只給自己店裡的人'),
+    h('div.btns', null, h('button.btn', { type: 'button', onclick: async function () { try { await navigator.clipboard.writeText(shareUrl()); toast('連結已複製', { kind: 'ok' }); } catch (e) { ask('連結', shareUrl(), [{ text: '關閉', value: 0 }]); } } }, '複製連結'),
+      navigator.share ? h('button.btn.fill', { type: 'button', onclick: function () { navigator.share({ title: '庫存管理', url: shareUrl() }).catch(function () {}); } }, icon('share'), '傳給同事') : null)] });
+  try {
+    await needZXing(); const Z = window.ZXing, m = new Z.QRCodeWriter().encode(shareUrl(), Z.BarcodeFormat.QR_CODE, 0, 0, new Map([[Z.EncodeHintType.MARGIN, 0]]));
+    const n = m.getWidth(), k = Math.max(4, Math.floor(600 / n)); cv.width = cv.height = n * k; const c = cv.getContext('2d'); c.fillStyle = '#fff'; c.fillRect(0, 0, n * k, n * k); c.fillStyle = '#000';
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) if (m.get(x, y)) c.fillRect(x * k, y * k, k, k);
+  } catch (e) { cv.replaceWith(h('div.empty', null, 'QR code 畫不出來，請用複製連結')); }
+}
+
+/* ========== 分頁、分店、啟動 ========== */
+const TABS = [['count', '盤點', 'barcode', 'hasDrugs'], ['map', '位置圖', 'map', 'map'], ['prod', '商品效期', 'cal', 'hasProducts'], ['more', '更多', 'more', null]];
+function go(name) {
+  if (S.view !== name && views[S.view] && views[S.view].hide) views[S.view].hide();
+  const same = S.view === name; S.view = name;
+  TABS.forEach(function (t) { const v = views[t[0]]; if (v && v.el) v.el.classList.toggle('on', t[0] === name); });
+  document.querySelectorAll('.tabbar button').forEach(function (b) { const on = b.dataset.v === name; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
+  const v = views[name]; if (same) v.el.scrollTo({ top: 0, behavior: 'smooth' });
+  v.dirty = false; v.show(); renderStatus(); store.set('view', name);
+}
+function buildStore() {
+  const app = $('app'); app.textContent = '';
+  const tabs = TABS.filter(function (t) { return !t[3] || S.st[t[3]]; });
+  Object.keys(views).forEach(function (k) { if (views[k].el && views[k].hide) views[k].hide(); views[k].el = null; });
+  tabs.forEach(function (t) { app.appendChild(views[t[0]].build()); });
+  app.appendChild(h('nav.tabbar', null, tabs.map(function (t) { return h('button', { type: 'button', 'data-v': t[0], onclick: function () { go(t[0]); } }, icon(t[2]), h('span', null, t[1])); })));
+  const want = store.get('view', ''); go(tabs.some(function (t) { return t[0] === want; }) ? want : tabs[0][0]);
+}
+function enter(st) {
+  S.st = st; store.set('store', st.id); S.itemsErr = '';
+  history.replaceState(null, '', '#k=' + KEY + '&s=' + encodeURIComponent(st.key)); // 重新整理、加到主畫面都會留在這家店
+  S.items = st.hasDrugs ? store.get(st.id + '.items', null) : null; S.prod = st.hasProducts ? store.get(st.id + '.prod', null) : null; S.itemsAt = S.prodAt = 0; S.loading = {};
+  reapply(); reapplyProd(); if (st.map) MAP.open(st.id);
+  buildStore(); syncAll(); pump();
+}
+function chooseStore() {
+  const s = openSheet({ title: '切換分店', body: h('div', { style: 'padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px))' }, storeButtons(function (st) { s.close(); if (st.id !== cur()) setTimeout(function () { enter(st); }, 180); })) });
+}
+function storeButtons(onpick) {
+  return S.stores.map(function (st, i) { return h('button.big', { type: 'button', style: 'animation-delay:' + i * 60 + 'ms', onclick: function () { buzz(); onpick(st); } }, st.label, st.id === cur() ? tick(true) : h('small', null, st.hasDrugs ? '藥品＋商品效期' : '商品效期')); });
+}
+let heroEl = null;
+function hero(kids) {
+  if (heroEl) heroEl.remove();
+  heroEl = h('div.hero', null, h('img.logo', { src: 'icon-192.png', alt: '' }), kids); document.body.appendChild(heroEl);
+}
+function byeHero() { if (!heroEl) return; const e = heroEl; heroEl = null; e.classList.add('bye'); setTimeout(function () { e.remove(); }, 500); }
+
+function readHash() { const p = new URLSearchParams(location.hash.slice(1)); return { k: (p.get('k') || '').trim(), s: p.get('s') || '' }; }
+let lost = false;
+function keyLost() { if (lost) return; lost = true; askKey('連結失效了', '店裡換了新的 QR code，請重新掃一次。' + (Q.jobs.length ? '還沒送出的 ' + Q.jobs.length + ' 筆都還在。' : '')); }
+function askKey(title, text) {
+  const inp = h('input.qin.txt', { type: 'text', placeholder: '或貼上連結', 'aria-label': '連結', autocomplete: 'off', autocapitalize: 'off', style: 'margin-bottom:10px;height:50px' });
+  const use = function (t) {
+    const m = /[#&]k=([\w-]{8,64})/.exec(t), s = /[#&]s=([^&]+)/.exec(t); let sn = ''; try { sn = s ? decodeURIComponent(s[1]) : ''; } catch (e) { sn = ''; }
+    if (!m) { toast('這不是庫存管理的 QR code', { kind: 'bad' }); return false; }
+    sc.stop(); KEY = m[1]; store.set('key', KEY); lost = false; history.replaceState(null, '', '#k=' + KEY + (sn ? '&s=' + encodeURIComponent(sn) : '')); boot(); return true;
+  };
+  const sc = createScanner({ qr: true, label: '掃店裡的 QR code', tip: '對準 QR code', onfound: function (t) { if (!use(t)) setTimeout(sc.resume, 1500); } });
+  hero([h('h1', null, title), h('p', null, text), sc.el, inp, h('button.btn', { type: 'button', onclick: function () { if (!use(inp.value)) shake(inp); } }, '繼續')]);
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !use(inp.value)) shake(inp); });
+}
+function useStart(d) { S.stores = d.stores; S.test = d.test; S.version = d.version; }
+
+async function boot() {
+  const hs = readHash();
+  if (hs.k) { KEY = hs.k; store.set('key', KEY); } else KEY = store.get('key', '');
+  Q.jobs = store.get('queue', []); S.log = store.get('log', []);
+  if (!KEY) { askKey('庫存管理', '用店裡的 QR code 打開就能用，不用登入'); return; }
+  if (!hs.k) history.replaceState(null, '', '#k=' + KEY); // 加到主畫面時網址要帶著密鑰（iPhone 的主畫面 App 讀不到瀏覽器存的資料）
+  const had = store.get('start', null), pickId = store.get('store', '');
+  const choose = function () {
+    const st = (hs.s && S.stores.filter(function (x) { return x.key === hs.s; })[0]) || S.stores.filter(function (x) { return x.id === pickId; })[0];
+    if (st) { byeHero(); enter(st); return; }
+    hero([h('h1', null, '你在哪一家店？'), h('p', null, '選一次就好，之後會直接打開'), storeButtons(function (x) { byeHero(); enter(x); })]);
+  };
+  if (had) { useStart(had); choose(); } else hero([h('h1', null, '庫存管理'), h('p', null, '第一次使用，準備中…'), h('div.spin', { style: 'width:28px;height:28px;margin:0 auto' })]);
+  try {
+    const d = await api('apiStart'); store.set('start', d);
+    const changed = !had || JSON.stringify(had.stores) !== JSON.stringify(d.stores) || had.test !== d.test; useStart(d);
+    if (!had) choose(); else if (changed && S.st) { const st = d.stores.filter(function (x) { return x.id === cur(); })[0]; if (st) enter(st); }
+    if (S.view === 'more' && S.st) views.more.render();
+  } catch (e) {
+    if (e.code === 'key') return;
+    if (!had) hero([h('h1', null, '連不上'), h('p', null, e.message), h('button.btn.fill', { type: 'button', onclick: boot }, '再試一次')]);
+    else { S.online = e.code !== 'net'; renderStatus(); }
+  }
+}
+
+if (isIOS) { const m = document.querySelector('link[rel=manifest]'); if (m) m.remove(); } // iPhone 照現在的網址（帶密鑰）加到主畫面
+if ('serviceWorker' in navigator && location.protocol === 'https:') {
+  const had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').catch(function () { /* 不能離線打開而已 */ });
+  navigator.serviceWorker.addEventListener('controllerchange', function () { if (had) toast('有新版本', { action: '更新', ms: 12000, onaction: function () { location.reload(); } }); });
+}
+window.addEventListener('hashchange', function () { const x = readHash(); if (x.k && x.k !== KEY) location.reload(); });
