@@ -64,7 +64,8 @@ const MAP = {
     up.forEach(function (b) { const n = MAP.get(b.id); if (n && JSON.stringify(n) === sent[b.id]) delete MAP.dirty[b.id]; });
     rm.forEach(function (x) { if (!MAP.get(x)) delete MAP.removed[x]; });
     if (lay === MAP.layers) MAP.layersDirty = false;
-    MAP.merge(r); if (MAP.pending()) MAP.later(400); renderStatus();
+    if (!views.map.busy()) MAP.merge(r); else MAP.keep(); // 手指正在拖的時候不換掉資料，不然會彈回去
+    if (MAP.pending()) MAP.later(400); renderStatus();
   },
   /** 後台的版本進來：手機上還沒存的改動優先 */
   merge: function (d) {
