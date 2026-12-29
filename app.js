@@ -108,7 +108,7 @@ async function loadItems(force) {
     S.items = d; S.itemsAt = Date.now(); S.online = true; reapply(); store.set(id + '.items', d);
     refreshViews();
   } catch (e) { if (id === cur()) { if (e.code === 'net') S.online = false; if (!S.items) S.itemsErr = e.message; refreshViews(); } }
-  finally { if (S.loading.items === tag) { S.loading.items = null; renderStatus(); if (views[S.view] && !S.items) views[S.view].render(); } }
+  finally { if (S.loading.items === tag) { S.loading.items = null; renderStatus(); if (views[S.view] && views[S.view].el && !S.items) views[S.view].render(); } }
 }
 async function loadProd(force) {
   const id = cur();
@@ -415,7 +415,7 @@ async function shareSheet() {
 /* ========== 分頁、分店、啟動 ========== */
 const TABS = [['count', '盤點', 'barcode', 'hasDrugs'], ['map', '位置圖', 'map', 'map'], ['prod', '商品效期', 'cal', 'hasProducts'], ['more', '更多', 'more', null]];
 function go(name) {
-  if (S.view !== name && views[S.view] && views[S.view].hide) views[S.view].hide();
+  if (S.view !== name && views[S.view] && views[S.view].el && views[S.view].hide) views[S.view].hide(); // 這家店沒有的分頁沒有畫面，不能收
   const same = S.view === name; S.view = name;
   TABS.forEach(function (t) { const v = views[t[0]]; if (v && v.el) v.el.classList.toggle('on', t[0] === name); });
   document.querySelectorAll('.tabbar button').forEach(function (b) { const on = b.dataset.v === name; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
@@ -527,6 +527,15 @@ if (isIOS) { const m = document.querySelector('link[rel=manifest]'); if (m) m.re
 if ('serviceWorker' in navigator && location.protocol === 'https:') {
   const had = !!navigator.serviceWorker.controller;
   navigator.serviceWorker.register('sw.js').catch(function () { /* 不能離線打開而已 */ });
-  navigator.serviceWorker.addEventListener('controllerchange', function () { if (had) toast('有新版本', { action: '更新', ms: 12000, onaction: function () { location.reload(); } }); });
+  navigator.serviceWorker.addEventListener('controllerchange', function () { if (had && !document.querySelector('.view.on h1')) { location.reload(); return; } // 畫面本來就沒出來：直接換新版
+    if (had) toast('有新版本', { action: '更新', ms: 12000, onaction: function () { location.reload(); } }); });
 }
+/* 最後一道保護：出錯而且畫面是空的，就給「重新載入」，不要整片空白 */
+function rescue() {
+  setTimeout(function () {
+    if (heroEl || document.querySelector('.view.on h1')) return;
+    hero([h('h1', null, '畫面沒有載入'), h('p', null, '重新載入就好，還沒送出的資料都在。'), h('button.btn.fill', { type: 'button', onclick: async function () { try { const l = await caches.keys(); await Promise.all(l.map(function (k) { return caches.delete(k); })); } catch (e) { /* 沒有快取 */ } store.del('view'); location.reload(); } }, '重新載入')]);
+  }, 300);
+}
+window.addEventListener('error', rescue); window.addEventListener('unhandledrejection', rescue);
 window.addEventListener('hashchange', function () { const x = readHash(); if (x.k && (x.k !== KEY || x.t !== ENV.test)) location.reload(); });
