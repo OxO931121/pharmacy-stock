@@ -407,14 +407,16 @@ function go(name) {
   v.dirty = false; v.show(); renderStatus(); store.set('view', name); GUIDE.visit(name);
 }
 function buildStore() {
-  const app = $('app'); app.textContent = '';
+  const app = $('app');
   const tabs = TABS.filter(function (t) { return !t[3] || S.st[t[3]]; });
   Object.keys(views).forEach(function (k) { if (views[k].el && views[k].hide) views[k].hide(); views[k].el = null; });
+  app.textContent = '';
   tabs.forEach(function (t) { app.appendChild(views[t[0]].build()); });
   app.appendChild(h('nav.tabbar', null, tabs.map(function (t) { return h('button', { type: 'button', 'data-v': t[0], onclick: function () { go(t[0]); } }, icon(t[2]), h('span', null, t[1])); })));
   const want = store.get('view', ''); go(tabs.some(function (t) { return t[0] === want; }) ? want : tabs[0][0]);
 }
 function enter(st) {
+  if (S.st && views[S.view] && views[S.view].el && views[S.view].hide) views[S.view].hide(); // 先收好（關鏡頭、結束編輯），再換店
   S.st = st; store.set('store', st.id); S.itemsErr = '';
   history.replaceState(null, '', '#k=' + KEY + '&s=' + encodeURIComponent(st.key)); // 重新整理、加到主畫面都會留在這家店
   S.items = st.hasDrugs ? store.get(st.id + '.items', null) : null; S.prod = st.hasProducts ? store.get(st.id + '.prod', null) : null; S.itemsAt = S.prodAt = 0; S.loading = {};
