@@ -138,14 +138,23 @@ views.map = (function () {
   function paint(el, b) {
     const it = b.key ? itemByKey(b.key) : null, loc = it && it.locs ? it.locs.filter(function (x) { return x.name === S.st.map; })[0] : null;
     const q = loc ? fmtNum(loc.qty) : '', wpx = b.w * cw() - 9, hpx = b.h * ch() - 5, inn = el.firstChild;
-    const name = b.name || '未命名', len = Array.from(name).reduce(function (n, c) { return n + (/[\u2e80-\uffff]/.test(c) ? 1 : .56); }, 0);
-    let fs = 17; const useH = hpx - (q !== '' && hpx > 34 ? 13 : 0);
-    while (fs > 9 && Math.ceil(len * fs / wpx) * fs * 1.16 > useH) fs -= .5;
+    const name = b.name || '未命名', useH = hpx - (q !== '' && hpx > 34 ? 13 : 0); let fs = 17;
+    while (fs > 8 && nameLines(name, wpx / fs) * fs * 1.16 > useH) fs -= .5; // 字縮到整個名字放得下為止
     inn.style.setProperty('--h', HUES[b.color % HUES.length]); el.style.setProperty('--d', '-' + (b.id.charCodeAt(b.id.length - 1) % 7) * 40 + 'ms');
     const nm = inn.firstChild, qq = nm.nextSibling;
     nm.textContent = name; nm.style.fontSize = fs + 'px'; nm.style.webkitLineClamp = String(Math.max(1, Math.floor(useH / (fs * 1.14))));
     qq.textContent = q === '' ? '' : q; qq.style.display = q !== '' && hpx > 34 ? '' : 'none';
-    el.classList.toggle('sm', wpx < 56 || hpx < 44); el.classList.toggle('zero', q === '0'); el.setAttribute('aria-label', name + '，第 ' + b.layer + ' 層' + (q !== '' ? '，' + S.st.map + ' ' + q : ''));
+    el.classList.toggle('sm', wpx < 56 || hpx < 44); el.classList.toggle('zero', q === '0' && !!loc.time); el.setAttribute('aria-label', name + '，第 ' + b.layer + ' 層' + (q !== '' ? '，' + S.st.map + ' ' + q : ''));
+  }
+  /** 這個名字在一行 cap 個字寬的方塊裡要幾行；中文可以斷在任何地方，英文和數字盡量不拆 */
+  const wide = function (s) { let n = 0; for (const c of s) n += /[\u2e80-\uffff]/.test(c) ? 1 : /[mwMW]/.test(c) ? .95 : /[A-Z]/.test(c) ? .74 : .66; return n * 1.03; };
+  function nameLines(name, cap) {
+    let lines = 1, at = 0;
+    (name.match(/[\u2e80-\uffff]|[^\u2e80-\uffff\s]+/g) || []).forEach(function (t, i, all) {
+      const w = wide(t); if (w > cap) { lines = 99; return; }
+      const gap = at && !/[\u2e80-\uffff]/.test(t) ? .3 : 0; if (at + gap + w > cap) { lines++; at = w; } else at += gap + w;
+    });
+    return lines;
   }
   function makeBlock(id) {
     const el = h('div.blk', { role: 'button', tabIndex: 0 }, h('div.in', null, h('span.nm'), h('span.q')), h('div.hd2'));
