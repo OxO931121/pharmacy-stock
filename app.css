@@ -230,3 +230,15 @@ button.big { display: flex; align-items: center; justify-content: space-between;
 .welcome { max-width: 400px; margin: 0 auto; text-align: left; } .feat { display: flex; gap: 16px; align-items: flex-start; padding: 11px 6px; animation: rowUp .6s var(--ios) both; } .feat svg { width: 34px; height: 34px; color: var(--blue); flex: none; margin-top: 2px; } .feat b { font-size: 16px; } .feat span { display: block; font-size: 14.5px; line-height: 1.45; color: var(--text2); margin-top: 1px; }
 
 .view { scrollbar-width: none; } .view::-webkit-scrollbar { display: none; }
+
+/* 一箱好幾種藥 */
+.blk .in.rows { justify-content: stretch; align-items: stretch; padding: 1px 0; }
+.blk .dr { flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 6px; text-align: left; transition: opacity .25s; } .blk .dr + .dr { border-top: 1px solid hsl(var(--h) 45% 62% / .4); }
+.blk .dr .nm { -webkit-line-clamp: 2; } .blk .dr .q { font-size: 1em; flex: none; } .blk .dr.none { opacity: .5; } .blk .dr.off { opacity: .28; }
+.qrow button.m.name { text-align: left; } .qrow button.m.name .t { display: flex; align-items: center; gap: 4px; } .qrow button.m.name .t svg { width: 12px; height: 12px; color: var(--text3); flex: none; }
+.drow { display: flex; align-items: center; min-height: 58px; padding-left: 16px; padding-right: 6px; position: relative; } .drow .m { flex: 1; min-width: 0; text-align: left; padding: 8px 0; } .drow .t { font-weight: 600; } .drow .s { font-size: 13px; color: var(--text2); }
+.drow + .drow::before, .drow + .row::before { content: ""; position: absolute; left: 16px; right: 0; top: 0; border-top: .5px solid var(--line); } .addrow { position: relative; }
+.ib { width: 44px; height: 44px; display: grid; place-items: center; color: var(--text2); flex: none; } .ib svg { width: 17px; height: 17px; } .ib svg.up { transform: rotate(180deg); } .ib:active { opacity: .4; }
+.addrow { color: var(--blue); font-weight: 500; gap: 8px; } .addrow svg { width: 20px; height: 20px; }
+.hint.spot { flex-wrap: nowrap; } .hint.spot span { flex: 0 1 auto; min-width: 0; } .hint.spot svg, .hint.spot .link { flex: none; }
+.blk .q { white-space: nowrap; }

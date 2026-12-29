@@ -43,6 +43,7 @@ views.prod = (function () {
   function zxingDataMatrix() { zxRead.dm = true; } // 商品的二維條碼可能帶效期
   v.show = function () { v.render(); };
   v.hide = function () { scanner.stop(); };
+  v.back = function () { if (!sb.input.value) return false; sb.clear(); return true; };
   v.clear = function () { sb.set(''); master = null; };
   v.render = function (newId) {
     const t = sb.input.value.trim(); list.textContent = '';
@@ -62,7 +63,7 @@ views.prod = (function () {
     if (mine.length) { list.appendChild(h('div.hd', null, '最近盤點')); list.appendChild(h('div.group', null, mine.slice(0, near ? 3 : 8).map(function (l) { return logRow(l, l.id === newId); }))); }
     if (soon.length) {
       list.appendChild(h('div.hd', null, h('span', null, '3 個月內到期'), h('span', null, soon.length + ' 筆')));
-      list.appendChild(h('div.group', null, soon.slice(0, near ? 999 : 6).map(function (x) { return h('button.row', { type: 'button', onclick: function () { const p = prodByKey(x.l.key); if (p) openProduct(p); } }, h('div.m', null, h('div.t', null, x.l.name), h('div.s', { class: expClass(x.m) }, x.l.exp + '　' + monthsText(x.m))), h('span.v.big', null, x.l.qty), chev()); })));
+      list.appendChild(h('div.group.near', null, soon.slice(0, near ? 999 : 6).map(function (x) { return h('button.row', { type: 'button', onclick: function () { const p = prodByKey(x.l.key); if (p) openProduct(p); } }, h('div.m', null, h('div.t', null, x.l.name), h('div.s', { class: expClass(x.m) }, x.l.exp + '　' + monthsText(x.m))), h('span.v.big', null, x.l.qty), chev()); })));
       if (soon.length > 6) list.appendChild(h('button.btn', { type: 'button', style: 'margin-top:12px', onclick: function () { near = !near; v.render(); } }, near ? '收起來' : '全部列出來'));
     } else if (!mine.length) list.appendChild(h('div.empty', null, '3 個月內沒有要到期的商品。掃條碼或打品名開始盤點'));
   };
@@ -97,14 +98,14 @@ views.prod = (function () {
 function openProduct(p, opt) {
   opt = opt || {};
   const cats = (S.prod && S.prod.cats) || [], needCat = (p.isNew || !p.cat) && cats.length > 0, lots = p.isNew ? [] : lotsOf(p.key);
-  const old = [], news = [], err = h('div.err'), newBox = h('div.group'), nameIn = h('input.qin.txt', { type: 'text', placeholder: '品名', 'aria-label': '品名', autocomplete: 'off' });
+  const old = [], news = [], err = h('div.err'), newBox = h('div.group.newlots'), nameIn = h('input.qin.txt', { type: 'text', placeholder: '品名', 'aria-label': '品名', autocomplete: 'off' });
   nameIn.addEventListener('input', function () { nameIn.classList.remove('bad'); err.textContent = ''; });
   const fields = function () { const a = old.map(function (x) { return x.f; }); news.forEach(function (n) { a.push(n.e, n.q); }); return a; };
   const pad = numPad({ fields: fields, onsubmit: submit });
   const watch = function (f) { f.addEventListener('keydown', pad.enter); pad.watch(f); f.addEventListener('input', function () { f.classList.remove('bad'); err.textContent = ''; }); return f; };
   const rows = lots.map(function (l) {
     const m = monthsLeft(l.exp), f = watch(numField({ placeholder: l.qty, 'aria-label': l.exp + ' 的數量', style: 'width:96px' })); old.push({ f: f, l: l });
-    return h('div.qrow', null, h('div.m', null, h('div.t', null, l.exp), h('div.s', null, m === null ? null : h('span', { class: expClass(m) }, monthsText(m) + '　'), '上次 ' + l.qty + (l.time ? '（' + dayText(l.time) + '）' : '') + (l.note ? '　' + l.note : ''))), h('button.btn.small', { type: 'button', onclick: function () { f.value = l.qty; f.dispatchEvent(new Event('input')); buzz(6); } }, '同上次'), f);
+    return h('div.qrow', null, h('div.m', null, h('div.t', null, l.exp), h('div.s', null, m === null ? null : h('span', { class: expClass(m) }, monthsText(m) + '　'), h('span', { style: 'white-space:nowrap' }, '上次 ' + l.qty + (l.time ? '（' + dayText(l.time) + '）' : '')), (l.note ? '　' + l.note : ''))), h('button.btn.small', { type: 'button', onclick: function () { f.value = l.qty; f.dispatchEvent(new Event('input')); buzz(6); } }, '同上次'), f);
   });
   const catSel = needCat ? h('select.qin.txt', { 'aria-label': '分類' }, [h('option', { value: '' }, '請選分類')].concat(cats.map(function (c) { return h('option', { value: c }, c); }))) : null;
   if (catSel) catSel.addEventListener('change', function () { catSel.classList.remove('bad'); err.textContent = ''; });
@@ -115,8 +116,9 @@ function openProduct(p, opt) {
   }
   addNew(opt.exp);
   const s = openSheet({ title: p.isNew ? '新商品' : p.name, sub: [p.cat, /^無條碼/.test(p.barcode) ? '還沒有條碼' : p.barcode, p.unit].filter(Boolean).join('　'), keys: true, onclose: function () { if (opt.onclose) opt.onclose(); }, foot: pad.el,
-    body: [p.isNew ? h('div', { style: 'margin-bottom:10px' }, nameIn) : null, catSel ? h('div', { style: 'margin-bottom:10px' }, catSel) : null, rows.length ? h('div.group', null, rows) : null,
-      h('div.hd', null, h('span', null, '新的效期'), h('span', { style: 'display:flex;gap:16px' }, h('button.link', { type: 'button', style: 'padding:0;min-height:0', onclick: function () { const n = news[news.length - 1]; n.e.value = '無效期'; n.e.dispatchEvent(new Event('input')); n.q.focus(); } }, '沒有效期'), h('button.link', { type: 'button', style: 'padding:0;min-height:0', onclick: function () { addNew('', true); } }, '再加一個'))), newBox, err] });
+    body: [p.isNew ? h('div', { style: 'margin-bottom:10px' }, nameIn) : null, catSel ? h('div', { style: 'margin-bottom:10px' }, catSel) : null, rows.length ? h('div.group.lots', null, rows) : null,
+      h('div.hd.newhd', null, h('span', null, '新的效期'), h('span', { style: 'display:flex;gap:16px' }, h('button.link', { type: 'button', style: 'padding:0;min-height:0', onclick: function () { const n = news[news.length - 1]; n.e.value = '無效期'; n.e.dispatchEvent(new Event('input')); n.q.focus(); } }, '沒有效期'), h('button.link', { type: 'button', style: 'padding:0;min-height:0', onclick: function () { addNew('', true); } }, '再加一個'))), newBox, err] });
+  GUIDE.sheet(['prodNew', 'prodLots', 'prodItem'], s);
   setTimeout(function () { if (s.closed) return; if (p.isNew) nameIn.focus({ preventScroll: true }); else (opt.exp ? news[0].q : fields()[0]).focus({ preventScroll: true }); }, 80);
 
   function fail(el, t) { if (el) { el.classList.add('bad'); shake(el); el.focus(); } err.textContent = t; }
