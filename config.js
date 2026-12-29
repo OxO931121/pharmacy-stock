@@ -2,5 +2,5 @@
 'use strict';
 const CONFIG = {
   api: 'https://script.google.com/macros/s/AKfycbz6n-iFspgaJeCduh_BbuEsiObW6G1BE8udZYIGwTRx_YcECyiBxlN4O_Ok5zJqlsk/exec',
-  version: 'V2.00',
+  version: 'V2.01',
 };

@@ -96,6 +96,7 @@ views.map = (function () {
       h('div.line', null, chip('小', 3, 2), chip('中', 5, 3), chip('大', 8, 4)),
       h('div.line', null, h('span.lbl', null, '層數'), h('div.stepper', null, lessBtn, layN, plusBtn))));
     v.el = h('section.view', { id: 'v-map' }, h('div.wrap', null, header(S.st.map + '位置圖'), sb.el, h('div.mapBar', null, zoomBtn, editBtn), note, scroll));
+    tray.inert = true;
     setTimeout(function () { if (v.el && v.el.parentNode && !v.el.parentNode.contains(tray)) v.el.parentNode.appendChild(tray); }, 0);
     if (ro) ro.disconnect();
     if (window.ResizeObserver) { ro = new ResizeObserver(function () { const n = scroll.clientWidth; if (n && n !== W) { W = n; draw(true); } }); ro.observe(scroll); }
@@ -170,13 +171,15 @@ views.map = (function () {
   };
   let auto = 0;
   /** 手指靠近畫面上下（或放大時左右）邊緣就自動捲動 */
-  function autoScroll(state, redo) {
-    clearInterval(auto);
+  function autoScroll(state, redo, fromTray) {
+    clearInterval(auto); let hold = 0; // 要停在邊緣一下才捲，經過時不捲
     auto = setInterval(function () {
       if (!drag) { clearInterval(auto); return; }
       const box = v.el.getBoundingClientRect(), low = box.bottom - tray.offsetHeight, y = state.y, sx = scroll.getBoundingClientRect(); let dy = 0, dx = 0;
       if (y < box.top + 70) dy = -Math.min(14, (box.top + 70 - y) / 5); else if (y > low - 50) dy = Math.min(14, (y - low + 50) / 5);
       if (zoom > 1) { if (state.x < sx.left + 30) dx = -8; else if (state.x > sx.right - 30) dx = 8; }
+      if (fromTray && y > low) dy = 0;
+      hold = dy || dx ? hold + 1 : 0; if (hold < 16) return;
       const a = v.el.scrollTop, b = scroll.scrollLeft; v.el.scrollTop += dy; scroll.scrollLeft += dx;
       if (v.el.scrollTop !== a || scroll.scrollLeft !== b) redo();
     }, 16);
@@ -259,7 +262,7 @@ views.map = (function () {
       drag = { id: '' };
       track(el, e, function (ev) {
         st.x = ev.clientX; st.y = ev.clientY;
-        if (!fly) { if (Math.hypot(st.x - x0, st.y - y0) < 6) return; fly = h('div.blk.lift', { style: 'position:fixed;z-index:50;pointer-events:none;width:' + w * cw() + 'px;height:' + hh * ch() + 'px' }, h('div.in', { style: '--h:' + HUES[nextColor()] }, name)); document.body.appendChild(fly); buzz(14); autoScroll(st, redo); }
+        if (!fly) { if (Math.hypot(st.x - x0, st.y - y0) < 6) return; fly = h('div.blk.lift', { style: 'position:fixed;z-index:50;pointer-events:none;width:' + w * cw() + 'px;height:' + hh * ch() + 'px' }, h('div.in', { style: '--h:' + HUES[nextColor()] }, name)); document.body.appendChild(fly); buzz(14); autoScroll(st, redo, true); }
         redo();
       }, function (ev, cancel) {
         drag = null; hideGhost(); if (fly) fly.remove();
@@ -282,7 +285,7 @@ views.map = (function () {
   function nameSheet(id, fresh) {
     const b = MAP.get(id); if (!b) return;
     pickItem({ title: '放哪個藥？', sub: '選藥品，或直接打名稱', empty: '打藥名、代號搜尋；不是後庫存的東西也可以直接取名',
-      extra: function (t) { return t ? h('button.btn', { type: 'button', style: 'margin-bottom:12px', onclick: function () { set(t.slice(0, 40), ''); sheets[sheets.length - 1].close('pick'); } }, '用「' + t.slice(0, 40) + '」當名稱') : null; },
+      extra: function (t) { return t ? h('button.btn', { type: 'button', style: 'margin-top:12px', onclick: function () { set(t.slice(0, 40), ''); sheets[sheets.length - 1].close('pick'); } }, '用「' + t.slice(0, 40) + '」當名稱') : null; },
       onpick: function (it) { set(shortName(it.label), it.key); },
       oncancel: function () { const n = MAP.get(id); if (fresh && n && !n.name) draw(); } });
     function set(name, key) { const n = MAP.get(id); if (!n) return; if (!fresh) MAP.snap(); n.name = name; n.key = key; MAP.touch(n); MAP.changed(); draw(); if (key && MAP.find(key).length > 1) toast(name + ' 現在有 ' + MAP.find(key).length + ' 個位置'); }
@@ -325,7 +328,7 @@ views.map = (function () {
     if (on === editing) return;
     if (on && !MAP.loaded) { toast('位置圖還在載入'); return; }
     editing = on; sel = ''; if (on) { sb.set(''); map.classList.remove('find'); MAP.undo = []; }
-    tray.classList.toggle('on', on); tray.setAttribute('aria-hidden', on ? 'false' : 'true'); document.querySelector('.tabbar').classList.toggle('away', on);
+    tray.classList.toggle('on', on); tray.setAttribute('aria-hidden', on ? 'false' : 'true'); tray.inert = !on; document.querySelector('.tabbar').classList.toggle('away', on);
     v.el.style.paddingBottom = on ? '230px' : ''; buzz(); draw();
     if (on) GUIDE.visit('edit'); else if (MAP.pending()) MAP.later(0);
   }

@@ -307,8 +307,8 @@ function doneCount(job, r, line) {
 function pickItem(o) {
   let done = false;
   const list = h('div', { style: 'min-height:42vh' });
-  const draw = function (arr, empty) { list.textContent = ''; if (o.extra) add(list, o.extra(sb ? sb.input.value.trim() : '')); if (!arr.length) { if (empty) list.appendChild(h('div.empty', null, empty)); return; }
-    list.appendChild(h('div.group', null, arr.map(function (it) { const l = splitLabel(it.label); return h('button.row', { type: 'button', onclick: function () { done = true; s.close('pick'); o.onpick(it); } }, h('div.m', null, h('div.t', null, l.name), h('div.s', null, l.unit)), o.badge ? o.badge(it) : h('span.v', null, qtyText(it.qty)), chev()); }))); };
+  const draw = function (arr, empty) { list.textContent = ''; const more = o.extra ? o.extra(sb ? sb.input.value.trim() : '') : null; if (!arr.length) { add(list, [more, empty ? h('div.empty', null, empty) : null]); return; }
+    list.appendChild(h('div.group', null, arr.map(function (it) { const l = splitLabel(it.label); return h('button.row', { type: 'button', onclick: function () { done = true; s.close('pick'); o.onpick(it); } }, h('div.m', null, h('div.t', null, l.name), h('div.s', null, l.unit)), o.badge ? o.badge(it) : h('span.v', null, qtyText(it.qty)), chev()); }))); add(list, more); };
   const find = function (t) { const all = S.items ? S.items.items : []; draw(t ? searchItems(all, t, 40) : (o.all || []), t ? '找不到「' + t + '」' : o.empty || '打藥名、代號或健保碼'); };
   const sb = o.cands ? null : searchBox('搜尋藥品', find, function (t) { const f = searchItems(S.items ? S.items.items : [], t, 2); if (f.length === 1) list.querySelector('.group .row').click(); });
   const s = openSheet({ title: o.title, sub: o.sub, body: [sb ? sb.el : null, list], onclose: function () { if (!done && o.oncancel) o.oncancel(); } });
