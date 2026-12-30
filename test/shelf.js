@@ -38,6 +38,11 @@ const SHELF = {
   },
   put: function (p, cab, layer) { SHELF.last = { cab: cab, layer: layer }; return { op: 'put', code: p.barcode, name: p.name, cab: cab, layer: layer }; },
   del: function (x) { return { op: 'del', code: x.code, cab: x.cab, layer: x.layer }; },
+  /** 把一個位置搬到某一層的第 i 個（i 不含它自己）。後台照存入的先後排，所以排在它後面的要拿起來重放一次 */
+  move: function (x, layer, i) {
+    const rest = SHELF.inCab(x.cab, layer).filter(function (y) { return y.key !== x.key; }).slice(i), put = function (y) { return { op: 'put', code: y.code, name: y.name, cab: y.cab, layer: layer }; };
+    SHELF.do([SHELF.del(x)].concat(rest.map(SHELF.del), put(x), rest.map(put)));
+  },
   last: null, onchange: null,
   show: function () { refreshViews(); if (SHELF.onchange) SHELF.onchange(); },
   later: function (ms) { clearTimeout(SHELF.timer); SHELF.timer = setTimeout(SHELF.save, ms); },
@@ -184,7 +189,57 @@ function packView(x, layer, today, hit, tap) {
   const el = h('button.pack', { type: 'button', class: (hit ? 'hit ' : '') + (lots.length ? '' : 'none'), title: p.name, 'aria-label': p.name + (lots.length ? '，' + sum + ' 個，最近 ' + lots[0].exp + (m === null ? '' : ' ' + monthsText(m)) : '，沒有在架的效期') + (ok ? '，今天盤過' : ''), onclick: function () { tap(p); } },
     h('span.nm', null, packName(p.name, layer)),
     h('span.pk', { class: packShape(p.name), style: hue === null ? null : '--h:' + hue + ';--s:62%' }, h('i.q', null, lots.length ? sum : '—'), near ? h('i.dt', { class: m < 1 ? '' : 'o' }) : null, ok ? tick(true) : null));
-  return { el: el, ok: ok, near: near };
+  el.spot = x; return { el: el, ok: ok, near: near };
+}
+/** 拖動層架上的商品：手機按住一下再拖（馬上滑＝捲動），滑鼠直接拖。drop(x, 層, 第幾個)；busy()＝正在拖或剛放開 */
+let dragEnded = 0; // 放開時會重畫，所以記在外面，免得放開那一下被當成點商品
+function dragPacks(rack, box, drop) {
+  let d = null;
+  const finish = function (ok) {
+    if (!d) return; const g = d; d = null; clearTimeout(g.timer); cancelAnimationFrame(g.raf);
+    ['pointermove', 'pointerup', 'pointercancel'].forEach(function (n) { document.removeEventListener(n, on[n]); }); document.removeEventListener('keydown', on.key, true);
+    if (!g.live) return; dragEnded = Date.now(); g.ghost.remove(); g.bar.remove(); g.el.classList.remove('held'); rack.classList.remove('dragging'); rack.querySelectorAll('.lay.over').forEach(function (l) { l.classList.remove('over'); });
+    drop(g.el.spot, ok && g.to ? g.to.layer : 0, ok && g.to ? g.to.i : 0);
+  };
+  const place = function () { // 手指在哪一層、哪兩個商品中間
+    const lays = [].slice.call(rack.querySelectorAll('.lay')); let lay = lays[0]; lays.forEach(function (l) { if (d.y >= l.getBoundingClientRect().top) lay = l; });
+    const goods = lay.querySelector('.goods'), all = [].slice.call(goods.querySelectorAll('.pack')).filter(function (e) { return e !== d.el; });
+    let i = 0; all.forEach(function (e, k) { const b = e.getBoundingClientRect(); if (d.x > b.left + b.width / 2) i = k + 1; });
+    lays.forEach(function (l) { l.classList.toggle('over', l === lay); });
+    const at = all[i] ? all[i].offsetLeft - 5 : all.length ? all[i - 1].offsetLeft + all[i - 1].offsetWidth + 2 : 12;
+    if (d.bar.parentNode !== goods) goods.appendChild(d.bar); d.bar.style.left = at + 'px';
+    const n = Number(goods.dataset.l); if (!d.to || d.to.layer !== n || d.to.i !== i) { if (d.to) buzz(4); d.to = { layer: n, i: i }; } d.goods = goods;
+  };
+  const tickle = function () { // 拖到邊邊自動捲
+    if (!d) return; if (!rack.isConnected) { finish(false); return; }
+    const b = box.getBoundingClientRect(), g = d.goods.getBoundingClientRect(), sp = function (v, a, z, m) { return v < a + m ? -Math.min(12, (a + m - v) / 4) : v > z - m ? Math.min(12, (v - z + m) / 4) : 0; };
+    box.scrollTop += sp(d.y, b.top, b.bottom, 48); d.goods.scrollLeft += sp(d.x, g.left, g.right, 34);
+    place(); d.raf = requestAnimationFrame(tickle);
+  };
+  const lift = function () {
+    const b = d.el.getBoundingClientRect(); d.live = true; d.dx = d.x - b.left; d.dy = d.y - b.top; d.ghost = d.el.cloneNode(true); d.ghost.classList.add('ghostPack'); d.ghost.setAttribute('aria-hidden', 'true'); d.bar = h('i.slotBar');
+    document.body.appendChild(d.ghost); d.el.classList.add('held'); rack.classList.add('dragging'); buzz(14); follow(); place(); d.raf = requestAnimationFrame(tickle);
+  };
+  const follow = function () { d.ghost.style.transform = 'translate3d(' + (d.x - d.dx) + 'px,' + (d.y - d.dy) + 'px,0)'; };
+  const on = {
+    pointermove: function (e) {
+      if (!d || e.pointerId !== d.id) return; d.x = e.clientX; d.y = e.clientY;
+      if (d.live) { follow(); return; }
+      if (Math.hypot(d.x - d.x0, d.y - d.y0) > (d.mouse ? 5 : 9)) { if (d.mouse) lift(); else finish(false); }
+    },
+    pointerup: function (e) { if (d && e.pointerId === d.id) { if (d.live) place(); finish(true); } },
+    pointercancel: function (e) { if (d && e.pointerId === d.id) finish(false); },
+    key: function (e) { if (e.key === 'Escape' && d && d.live) { e.preventDefault(); e.stopPropagation(); finish(false); } },
+  };
+  rack.addEventListener('pointerdown', function (e) {
+    const el = e.target.closest('.pack'); if (!el || e.button > 0) return; if (d) { finish(false); return; } // 第二根手指：取消
+    d = { el: el, id: e.pointerId, mouse: e.pointerType === 'mouse', x: e.clientX, y: e.clientY, x0: e.clientX, y0: e.clientY, live: false, to: null };
+    if (!d.mouse) d.timer = setTimeout(function () { if (d) lift(); }, 300);
+    ['pointermove', 'pointerup', 'pointercancel'].forEach(function (n) { document.addEventListener(n, on[n]); }); document.addEventListener('keydown', on.key, true);
+  });
+  rack.addEventListener('touchmove', function (e) { if (d && d.live && e.cancelable) e.preventDefault(); }, { passive: false }); // 拿起來以後不要捲動
+  rack.addEventListener('contextmenu', function (e) { if (d && !d.mouse) e.preventDefault(); });
+  return { busy: function () { return !!(d && d.live) || Date.now() - dragEnded < 350; }, live: function () { return !!(d && d.live); } };
 }
 
 /* ---------- 一個櫃位：每一層放什麼 ---------- */
@@ -193,14 +248,22 @@ function openCab(id, hits) {
   const swap = h('button.edbtn', { type: 'button', onclick: function () { edit = !edit; buzz(6); draw(); } });
   const s = openSheet({ title: id + ' 櫃位', extra: swap, body: [wrap], onclose: function () { SHELF.onchange = null; refreshViews(); } });
   const today = nowText().slice(0, 10);
+  let dg = null;
+  const dropped = function (x, layer, i) {
+    const old = SHELF.inCab(id, x.layer), was = old.findIndex(function (y) { return y.key === x.key; }), same = layer === x.layer;
+    if (s.closed || !layer || was < 0 || (same && i === was)) { draw(); return; } // 沒有換位置，或拖的時候別人已經拿掉
+    if (!same && SHELF.inCab(id, layer).some(function (y) { return y.key === x.key; })) { draw(); toast(layerText(id, layer) + ' 已經有這個商品', { kind: 'bad' }); return; }
+    const from = x.layer; SHELF.move(x, layer, i); buzz(10); draw();
+    if (!same) toast('搬到 ' + layerText(id, layer), { action: '復原', onaction: function () { SHELF.move(Object.assign({}, x, { layer: layer }), from, was); draw(); } });
+  };
   const draw = function (fresh) {
-    if (s.closed) return; const all = SHELF.inCab(id), n = SHELF.count(id), box = s.el.querySelector('.sbody'), y = box.scrollTop; let done = 0, near = 0;
+    if (s.closed || dg && dg.live()) return; const all = SHELF.inCab(id), n = SHELF.count(id), box = s.el.querySelector('.sbody'), y = box.scrollTop; let done = 0, near = 0;
     const groups = [], rack = h('div.rack'), left = {}; wrap.querySelectorAll('.goods').forEach(function (g) { left[g.dataset.l] = g.scrollLeft; }); wrap.textContent = '';
     for (let i = 1; i <= n; i++) (function (layer) {
       const l = SHELF.inCab(id, layer);
       if (!edit) {
         rack.appendChild(h('div.lay', null, h('div.lh', null, h('b', null, layerText(id, layer) + (layer === 1 ? '（最上面）' : '')), l.length ? h('span', null, l.length + ' 個商品') : null, h('button.link', { type: 'button', 'aria-label': '掃描放入' + layerText(id, layer), onclick: function () { scanInto(id, layer, draw); } }, '掃描放入')),
-          h('div.goods', { 'data-l': layer }, l.length ? l.map(function (x) { const g = packView(x, l, today, hits && hits.indexOf(x.key) >= 0, function (p) { openProduct(p, { onclose: function () { setTimeout(draw, 0); } }); }); if (g.ok) done++; if (g.near) near++; return g.el; }) : h('div.nil', null, '還沒放商品')), h('div.plank')));
+          h('div.goods', { 'data-l': layer }, l.length ? l.map(function (x) { const g = packView(x, l, today, hits && hits.indexOf(x.key) >= 0, function (p) { if (dg && dg.busy()) return; openProduct(p, { onclose: function () { setTimeout(draw, 0); } }); }); if (g.ok) done++; if (g.near) near++; return g.el; }) : h('div.nil', null, '還沒放商品')), h('div.plank')));
         return;
       }
       groups.push(h('div.hd.lay', null, h('b', null, layerText(id, layer) + (layer === 1 ? '（最上面）' : ''))));
@@ -209,7 +272,8 @@ function openCab(id, hits) {
         return h('div.row.crow.pl', null, h('button.minus', { type: 'button', 'aria-label': '從這層拿掉 ' + p.name, onclick: function () { SHELF.do([SHELF.del(x)]); draw(); toast('拿掉了 ' + p.name, { action: '復原', onaction: function () { SHELF.do([{ op: 'put', code: x.code, name: x.name, cab: x.cab, layer: x.layer }]); draw(); } }); } }, h('i')), h('button.m', { type: 'button', 'aria-label': '搬動 ' + p.name, onclick: function () { placeSheet(p, { from: x, done: draw }); } }, h('div.t', null, p.name), h('div.s', null, '點這裡搬到別的位置')), chev());
       }) : h('div.row.nil', null, '還沒放商品')));
     })(i);
-    add(wrap, edit ? groups : [rack, all.length ? h('div.hint.rackHint', null, '盒子上的數字是架上數量，左右滑看整層。紅點：過期或不到 1 個月；橘點：3 個月內到期。') : null]);
+    dg = edit ? null : dragPacks(rack, box, dropped);
+    add(wrap, edit ? groups : [rack, all.length ? h('div.hint.rackHint', null, '按住商品可以拖到別的位置或別層。盒子上的數字是架上數量，左右滑看整層。紅點：過期或不到 1 個月；橘點：3 個月內到期。') : null]);
     rack.querySelectorAll('.goods').forEach(function (g) { g.scrollLeft = left[g.dataset.l] || 0; });
     const used = all.reduce(function (t, x) { return Math.max(t, x.layer); }, 1);
     const set = function (d) { const k = n + d; if (k < 1 || k > SHELF.max) return; if (k < used) { toast(layerText(id, n) + ' 還有商品，先搬走才能減', { kind: 'bad' }); return; } SHELF.do([{ op: 'layers', cab: id, n: k }]); buzz(6); draw(); };
