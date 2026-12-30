@@ -16,4 +16,11 @@
 | `logic.js` | 效期、算式、條碼規則（和 Apps Script 相同，要一起改） |
 | `sw.js` | 離線快取。**改了任何檔案都要把裡面的 `V` 和 `config.js` 的版本改成新版號（V2.01、V2.02…）**，手機才會拿到新版 |
 
+## 測試版（`test/`）
+
+`test/` 是另外一份完整的網頁，只連「測試用副本」，有自己的離線快取（`pst-`），改它不會影響正式版。
+- 版號＝正式版版號＋`.T1`、`.T2`…（`test/config.js` 的 `version`、`test/sw.js` 的 `V`）。
+- 測試好要上正式版：把 `test/` 的程式檔複製到上一層。`config.js`、`sw.js`、`index.html`、`manifest.webmanifest` 和 `app.js` 裡標「測試版」的地方要保留正式版的寫法。
+- `test/shelf.js`：商品櫃位（店內平面圖由後台提供，不放在這裡）。
+
 掃碼使用 [ZXing](https://github.com/zxing-js/library)（Apache-2.0）。
