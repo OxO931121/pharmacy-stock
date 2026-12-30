@@ -20,10 +20,11 @@ function reapplyProd() { if (S.prod) Q.jobs.forEach(function (j) { if (j.kind ==
 function applyProd(l) {
   if (!S.prod || !l) return;
   const have = prodByKey(l.p.key);
-  if (!have) S.prod.products.push(Object.assign({}, l.p, { cat: l.p.cat || l.cat, isNew: undefined })); else if (!have.cat && l.cat) have.cat = l.cat;
+  if (!have) S.prod.products.push(Object.assign({}, l.p, { cat: l.p.cat || l.cat, isNew: undefined })); else if (l.cat && (!have.cat || l.recat)) have.cat = l.cat;
   l.entries.forEach(function (e) { const lot = S.prod.lots.filter(function (x) { return x.key === l.p.key && x.exp === e.exp; })[0]; if (lot) lot.qty = String(e.value); else S.prod.lots.push({ barcode: l.p.barcode, key: l.p.key, name: l.p.name, exp: e.exp, qty: String(e.value), time: '', note: '' }); });
 }
 function doneProd(job, r, line) {
+  if (job.fn === 'apiProductCat') { line.detail = '分類 ' + (r.oldCat || '（沒有）') + ' → ' + r.cat; if (job.store === cur() && S.prod) store.set(cur() + '.prod', S.prod); return; }
   line.detail = r.results.map(function (x) { return x.isNew ? x.exp + ' 新增 ' + x.newQty : x.exp + '：' + x.oldQty + ' → ' + x.newQty; }).join('、');
   if (job.store !== cur() || !S.prod) return;
   if (!Q.jobs.some(function (j) { return j.kind === 'prod' && j.key === job.key; })) S.prod.lots = S.prod.lots.filter(function (l) { return l.key !== job.key; }).concat(r.lots);
@@ -94,6 +95,22 @@ views.prod = (function () {
   return v;
 })();
 
+/** 改分類：選了就存，不用填數量。每家店共用同一份商品資料 */
+function pickCat(p, done) {
+  const s = openSheet({ title: '改分類', sub: p.name, body: [h('div.group', null, S.prod.cats.map(function (c) {
+    return h('button.row', { type: 'button', 'aria-current': c === p.cat ? 'true' : 'false', onclick: function () {
+      s.close('pick'); if (c === p.cat) return;
+      const old = p.cat, local = { p: { barcode: p.barcode, barcode2: p.barcode2, key: p.key, key2: p.key2, name: p.name, cat: p.cat, unit: p.unit }, cat: c, recat: true, entries: [] };
+      applyProd(local); store.set(cur() + '.prod', S.prod); done(c);
+      enqueue({ store: cur(), kind: 'prod', fn: 'apiProductCat', key: p.key, title: p.name, local: local, detail: '分類 ' + old + ' → ' + c, args: [cur(), p.barcode, c] });
+      buzz(14); toast('分類改成 ' + c, { kind: 'ok' });
+    } }, h('div.m', null, h('div.t', null, c)), c === p.cat ? tick(true) : null);
+  })), h('div.hint', { style: 'padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px))' }, '每家店共用，其他店也會一起改')] });
+  // 分類多的時候，打開就停在目前的分類
+  const box = s.el.querySelector('.sbody'), on = s.el.querySelector('[aria-current=true]');
+  if (on) box.scrollTop = on.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - on.offsetHeight) / 2;
+}
+
 /** 商品卡片：在架效期（留空＝不改）＋新效期 */
 function openProduct(p, opt) {
   opt = opt || {};
@@ -115,7 +132,8 @@ function openProduct(p, opt) {
     n.e.addEventListener('input', show); news.push(n); newBox.appendChild(h('div.qrow', { style: 'flex-wrap:wrap;row-gap:4px' }, n.e, n.q, n.s)); show(); if (focus) n.e.focus();
   }
   addNew(opt.exp);
-  const s = openSheet({ title: p.isNew ? '新商品' : p.name, sub: [p.cat, /^無條碼/.test(p.barcode) ? '還沒有條碼' : p.barcode, p.unit].filter(Boolean).join('　'), keys: true, onclose: function () { if (opt.onclose) opt.onclose(); }, foot: pad.el,
+  const catBtn = !p.isNew && p.cat && cats.length ? h('button.catchip', { type: 'button', 'aria-label': '改分類，現在是' + p.cat, onclick: function () { pickCat(p, function (c) { p.cat = c; catBtn.firstChild.textContent = c; catBtn.setAttribute('aria-label', '改分類，現在是' + c); }); } }, h('span', null, p.cat), icon('down')) : null;
+  const s = openSheet({ title: p.isNew ? '新商品' : p.name, sub: [catBtn, h('span', null, [catBtn ? '' : p.cat, /^無條碼/.test(p.barcode) ? '還沒有條碼' : p.barcode, p.unit].filter(Boolean).join('　'))], keys: true, onclose: function () { if (opt.onclose) opt.onclose(); }, foot: pad.el,
     body: [p.isNew ? h('div', { style: 'margin-bottom:10px' }, nameIn) : null, catSel ? h('div', { style: 'margin-bottom:10px' }, catSel) : null, rows.length ? h('div.group.lots', null, rows) : null,
       h('div.hd.newhd', null, h('span', null, '新的效期'), h('span', { style: 'display:flex;gap:16px' }, h('button.link', { type: 'button', style: 'padding:0;min-height:0', onclick: function () { const n = news[news.length - 1]; n.e.value = '無效期'; n.e.dispatchEvent(new Event('input')); n.q.focus(); } }, '沒有效期'), h('button.link', { type: 'button', style: 'padding:0;min-height:0', onclick: function () { addNew('', true); } }, '再加一個'))), newBox, err] });
   GUIDE.sheet(['prodNew', 'prodLots', 'prodItem'], s);

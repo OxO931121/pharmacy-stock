@@ -250,3 +250,4 @@ button.big { display: flex; align-items: center; justify-content: space-between;
 .sendq { margin-top: 10px; } .sendq.hidden { display: none; } .sheet.opt.typing .sendq { display: none; }
 .alertBox p { white-space: pre-line; }
 .diag { margin: 0 0 14px; padding: 12px; border-radius: 12px; background: var(--card); font: 12px/1.55 ui-monospace, monospace; white-space: pre-wrap; word-break: break-word; user-select: text; -webkit-user-select: text; }
+.catchip { display: inline-flex; align-items: center; gap: 3px; height: 30px; padding: 0 8px 0 11px; margin: 3px 10px 3px 0; border-radius: 15px; background: var(--fill); color: var(--blue); font-size: 14px; font-weight: 600; vertical-align: middle; position: relative; } .catchip::after { content: ""; position: absolute; inset: -7px -6px; } .catchip svg { width: 13px; height: 13px; } .catchip:active { opacity: .5; }
