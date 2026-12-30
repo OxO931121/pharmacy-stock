@@ -444,7 +444,7 @@ function chooseStore() {
   const s = openSheet({ title: '切換分店', body: h('div', { style: 'padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px))' }, storeButtons(function (st) { s.close(); if (st.id !== cur()) setTimeout(function () { enter(st); }, 180); })) });
 }
 function storeButtons(onpick) {
-  return S.stores.map(function (st, i) { return h('button.big', { type: 'button', style: 'animation-delay:' + i * 60 + 'ms', onclick: function () { buzz(); onpick(st); } }, st.label, st.id === cur() ? tick(true) : h('small', null, st.hasDrugs ? '藥品＋商品效期' : '商品效期')); });
+  return S.stores.map(function (st, i) { return h('button.big', { type: 'button', style: 'animation-delay:' + i * 60 + 'ms', onclick: function () { buzz(); onpick(st); } }, st.label, st.id === cur() ? tick(true) : h('small', null, [st.hasDrugs ? '藥品' : '', st.hasProducts ? '商品效期' : ''].filter(Boolean).join('＋'))); });
 }
 let heroEl = null;
 function hero(kids) {
