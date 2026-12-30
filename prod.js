@@ -1,7 +1,10 @@
 /* 商品效期：掃商品或搜尋 → 看在架的效期、改數量、加新效期 */
 'use strict';
 
-function prodByKey(key) { return S.prod ? S.prod.products.filter(function (p) { return p.key === key || (p.key2 && p.key2 === key); })[0] || null : null; }
+function hasKey(p, key) { return p.key === key || (p.key2 && p.key2 === key) || !!(p.more && p.more.some(function (c) { return gtinKey(c) === key; })); }
+function prodByKey(key) { return S.prod ? S.prod.products.filter(function (p) { return p.key === key; })[0] || S.prod.products.filter(function (p) { return hasKey(p, key); })[0] || null : null; }
+/** 畫面上顯示的條碼：「無條碼-XXX」補過條碼就顯示補的那個 */
+function codeText(p) { return /^無條碼/.test(p.barcode) ? p.barcode2 || '還沒有條碼' : p.barcode; }
 function lotsOf(key) { return S.prod.lots.filter(function (l) { return l.key === key && Number(l.qty) > 0; }).sort(function (a, b) { return a.exp < b.exp ? -1 : a.exp > b.exp ? 1 : 0; }); }
 function expClass(m) { return m === null ? '' : m <= 3 ? 'm-red' : m <= 12 ? 'm-orange' : ''; }
 function dayText(t) { const s = timeText(t); return s.slice(0, 2) === '今天' ? '今天' : s.split(' ')[0]; }
@@ -10,7 +13,7 @@ function searchProds(text, limit) {
   if (!k) return [];
   S.prod.products.forEach(function (p, i) {
     const n = norm(p.name); let s = 0;
-    if (n === k || p.key === gk || (p.key2 && p.key2 === gk)) s = 3; else if (n.indexOf(k) === 0) s = 2; else if (n.indexOf(k) !== -1 || p.barcode.indexOf(k) !== -1 || (p.barcode2 && p.barcode2.indexOf(k) !== -1)) s = 1;
+    if (n === k || hasKey(p, gk)) s = 3; else if (n.indexOf(k) === 0) s = 2; else if (n.indexOf(k) !== -1 || p.barcode.indexOf(k) !== -1 || (p.barcode2 && p.barcode2.indexOf(k) !== -1) || (p.more && p.more.some(function (c) { return c.indexOf(k) !== -1; }))) s = 1;
     if (s) out.push({ p: p, s: s, i: i });
   });
   return out.sort(function (a, b) { return b.s - a.s || a.i - b.i; }).slice(0, limit).map(function (x) { return x.p; });
@@ -100,7 +103,7 @@ function pickCat(p, done) {
   const s = openSheet({ title: '改分類', sub: p.name, body: [h('div.group', null, S.prod.cats.map(function (c) {
     return h('button.row', { type: 'button', 'aria-current': c === p.cat ? 'true' : 'false', onclick: function () {
       s.close('pick'); if (c === p.cat) return;
-      const old = p.cat, local = { p: { barcode: p.barcode, barcode2: p.barcode2, key: p.key, key2: p.key2, name: p.name, cat: p.cat, unit: p.unit }, cat: c, recat: true, entries: [] };
+      const old = p.cat, local = { p: { barcode: p.barcode, barcode2: p.barcode2, key: p.key, key2: p.key2, more: p.more, name: p.name, cat: p.cat, unit: p.unit }, cat: c, recat: true, entries: [] };
       applyProd(local); store.set(cur() + '.prod', S.prod); done(c);
       enqueue({ store: cur(), kind: 'prod', fn: 'apiProductCat', key: p.key, title: p.name, local: local, detail: '分類 ' + old + ' → ' + c, args: [cur(), p.barcode, c] });
       buzz(14); toast('分類改成 ' + c, { kind: 'ok' });
@@ -109,6 +112,71 @@ function pickCat(p, done) {
   // 分類多的時候，打開就停在目前的分類
   const box = s.el.querySelector('.sbody'), on = s.el.querySelector('[aria-current=true]');
   if (on) box.scrollTop = on.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - on.offsetHeight) / 2;
+}
+
+/** 後台回來的商品資料套到手機上：品名、條碼 */
+function applyEdit(p, q) {
+  const set = function (x) { x.name = q.name; x.barcode2 = q.barcode2; x.key2 = q.key2; x.more = q.more; };
+  set(p); if (!S.prod) return;
+  S.prod.products.forEach(function (x) { if (x.key === q.key) set(x); });
+  S.prod.lots.forEach(function (l) { if (l.key === q.key) l.name = q.name; });
+  store.set(cur() + '.prod', S.prod); refreshViews();
+}
+/** 編輯商品：改品名、加條碼、刪掉加的條碼。直接存（要連網路），每家店共用 */
+function editProduct(p, done) {
+  let busy = false;
+  const name = h('textarea.qin.txt.area', { rows: '2', 'aria-label': '品名', autocomplete: 'off', maxlength: '100' }); name.value = p.name;
+  const saveBtn = h('button.btn.fill', { type: 'button', disabled: true, onclick: saveName }, '儲存品名'), list = h('div.group.codes');
+  const clean = function () { return name.value.replace(/\s+/g, ' ').trim(); };
+  name.addEventListener('input', function () { saveBtn.disabled = !clean() || clean() === p.name; });
+  name.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); if (!saveBtn.disabled) saveName(); } });
+  const inp = h('input.qin.txt', { type: 'text', inputMode: 'numeric', placeholder: '或手動輸入條碼', 'aria-label': '要加的條碼', autocomplete: 'off' });
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') addCode(inp.value); });
+  const sc = createScanner({ label: '掃要加的條碼', onfound: addCode });
+  const s = openSheet({ title: '編輯商品', sub: '每家店共用，其他店也會一起改', onclose: function () { sc.stop(); },
+    body: [h('div.hd', { style: 'margin-top:0' }, '品名'), name, h('div.btns', { style: 'margin-top:10px' }, saveBtn), h('div.hd', null, '條碼'), list,
+      h('div.hd', null, '加條碼'), sc.el, h('div.camAlt', null, h('button.link', { type: 'button', onclick: async function () { const c = await photoCode(); if (c) addCode(c); } }, '拍照辨識')),
+      h('div.btns', { style: 'padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px))' }, inp, h('button.btn.fill', { type: 'button', style: 'flex:0 0 88px', onclick: function () { addCode(inp.value); } }, '加入'))] });
+  codes(); GUIDE.sheet(['prodEdit'], s);
+
+  function codes() {
+    const none = /^無條碼/.test(p.barcode), extra = [p.barcode2].concat(p.more || []).filter(Boolean);
+    list.textContent = '';
+    if (!none) list.appendChild(h('div.qrow', null, h('div.m', null, h('div.t.num', null, p.barcode)), h('span.v', null, '主要')));
+    extra.forEach(function (c) { list.appendChild(h('div.qrow', null, h('div.m', null, h('div.t.num', null, c)), h('button.link.red', { type: 'button', 'aria-label': '刪除條碼 ' + c, onclick: function () { delCode(c); } }, '刪除'))); });
+    if (none && !extra.length) list.appendChild(h('div.qrow', null, h('div.m', null, h('div.s', null, '還沒有條碼，在下面加一個，之後就能用掃的'))));
+  }
+  /** 回傳後台的結果；沒存成就提示並回傳 null */
+  async function send(op, value, force) {
+    if (busy) return null; busy = true;
+    const close = toast('儲存中…', { ms: 60000 }); let r = null;
+    try { r = await api('apiProductEdit', cur(), p.barcode, op, value, !!force); } catch (e) { close(); busy = false; toast(e.code === 'net' ? '要連上網路才能改' : '沒有改：' + e.message, { kind: 'bad' }); return null; }
+    close(); busy = false;
+    if (r.confirm) { const y = await ask('確定嗎？', r.message, [{ text: '取消', value: false }, { text: '確定', value: true }]); return y ? send(op, value, true) : null; }
+    if (!r.ok) { toast(r.message, { kind: 'bad' }); return null; }
+    applyEdit(p, r.product); if (!s.closed) codes(); done(); return r;
+  }
+  function note(detail) { // 記在「最近盤點」，手機上看得到剛剛改了什麼
+    S.log.unshift({ id: Date.now().toString(36) + Math.random().toString(36).slice(2, 7), store: cur(), kind: 'prod', title: p.name, detail: detail, key: p.key, time: nowText(), state: 'ok' });
+    S.log = S.log.slice(0, 60); saveQ(); refreshViews();
+  }
+  async function saveName() {
+    const v = clean(); saveBtn.disabled = true; const r = await send('name', v);
+    if (!r) { saveBtn.disabled = clean() === p.name; return; }
+    name.value = p.name; if (!r.already) note('品名改了，原本是 ' + r.oldName); name.blur(); toast('品名改好了', { kind: 'ok' });
+  }
+  async function addCode(raw) {
+    const g = parseGs1(raw), code = g ? g.gtin : String(raw || '').normalize('NFKC').replace(/\s+/g, '');
+    if (!isBarcodeLike(code)) { shake(inp); toast('條碼是 8 到 14 位數字', { kind: 'bad' }); sc.resume(); return; }
+    const r = await send('addCode', code); if (!r) { sc.resume(); return; }
+    inp.value = ''; sc.stop(); if (r.already) { toast('這個條碼本來就是這個商品的', { kind: 'ok' }); return; }
+    note('加了條碼 ' + code); toast('已加入，之後掃這個也找得到', { kind: 'ok' });
+  }
+  async function delCode(c) {
+    if (!await ask('刪除這個條碼？', c + '\n刪掉後，掃這個條碼就找不到「' + p.name + '」。', [{ text: '取消', value: false }, { text: '刪除', red: true, value: true }])) return;
+    const r = await send('delCode', c); if (!r) return;
+    note('刪了條碼 ' + c); toast('刪掉了', { kind: 'ok' });
+  }
 }
 
 /** 商品卡片：在架效期（留空＝不改）＋新效期 */
@@ -133,7 +201,9 @@ function openProduct(p, opt) {
   }
   addNew(opt.exp);
   const catBtn = !p.isNew && p.cat && cats.length ? h('button.catchip', { type: 'button', 'aria-label': '改分類，現在是' + p.cat, onclick: function () { pickCat(p, function (c) { p.cat = c; catBtn.firstChild.textContent = c; catBtn.setAttribute('aria-label', '改分類，現在是' + c); }); } }, h('span', null, p.cat), icon('down')) : null;
-  const s = openSheet({ title: p.isNew ? '新商品' : p.name, sub: [catBtn, h('span', null, [catBtn ? '' : p.cat, /^無條碼/.test(p.barcode) ? '還沒有條碼' : p.barcode, p.unit].filter(Boolean).join('　'))], keys: true, onclose: function () { if (opt.onclose) opt.onclose(); }, foot: pad.el,
+  const info = function () { return [catBtn, h('span', null, [catBtn ? '' : p.cat, codeText(p), p.unit].filter(Boolean).join('　'))]; };
+  const pen = p.isNew ? null : h('button.pen', { type: 'button', 'aria-label': '編輯商品：改品名、加條碼', onclick: function () { if (document.activeElement) document.activeElement.blur(); editProduct(p, function () { s.setTitle(p.name, info(), pen); }); } }, icon('edit'));
+  const s = openSheet({ title: p.isNew ? '新商品' : p.name, extra: pen, sub: info(), keys: true, onclose: function () { if (opt.onclose) opt.onclose(); }, foot: pad.el,
     body: [p.isNew ? h('div', { style: 'margin-bottom:10px' }, nameIn) : null, catSel ? h('div', { style: 'margin-bottom:10px' }, catSel) : null, rows.length ? h('div.group.lots', null, rows) : null,
       h('div.hd.newhd', null, h('span', null, '新的效期'), h('span', { style: 'display:flex;gap:16px' }, h('button.link', { type: 'button', style: 'padding:0;min-height:0', onclick: function () { const n = news[news.length - 1]; n.e.value = '無效期'; n.e.dispatchEvent(new Event('input')); n.q.focus(); } }, '沒有效期'), h('button.link', { type: 'button', style: 'padding:0;min-height:0', onclick: function () { addNew('', true); } }, '再加一個'))), newBox, err] });
   GUIDE.sheet(['prodNew', 'prodLots', 'prodItem'], s);
@@ -154,7 +224,7 @@ function openProduct(p, opt) {
       const dup = entries.filter(function (x) { return x.exp === e.value; })[0]; if (dup) { dup.qty = qt; dup.value = q.value; } else entries.push({ exp: e.value, qty: qt, value: q.value });
     }
     if (!entries.length) { fail(fields()[0], '請至少填一個效期的數量'); return; }
-    const local = { p: { barcode: p.barcode, barcode2: p.barcode2, key: p.key, key2: p.key2, name: name, cat: p.cat, unit: p.unit }, cat: cat, entries: entries };
+    const local = { p: { barcode: p.barcode, barcode2: p.barcode2, key: p.key, key2: p.key2, more: p.more, name: name, cat: p.cat, unit: p.unit }, cat: cat, entries: entries };
     applyProd(local); store.set(cur() + '.prod', S.prod); if (S.view === 'prod') views.prod.clear();
     enqueue({ store: cur(), kind: 'prod', fn: 'apiProductSave', key: p.key, title: name, local: local, detail: entries.map(function (x) { return x.exp + ' → ' + fmtNum(x.value); }).join('、'),
       args: [cur(), p.barcode, p.isNew ? name : '', entries.map(function (x) { return { exp: x.exp, qty: x.qty }; }), cat] });

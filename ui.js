@@ -99,8 +99,8 @@ function openSheet(o) {
   const title = h('h2', null);
   const sheet = h('div.sheet', { role: 'dialog', 'aria-modal': 'true', class: o.keys ? 'keys' : '' });
   const s = { el: sheet, closed: false };
-  s.setTitle = function (t, sub) { title.textContent = ''; add(title, [t, sub ? h('div.sub', null, sub) : null]); sheet.setAttribute('aria-label', t); };
-  s.setTitle(o.title || '', o.sub);
+  s.setTitle = function (t, sub, extra) { title.textContent = ''; add(title, [t, extra || null, sub ? h('div.sub', null, sub) : null]); sheet.setAttribute('aria-label', t); };
+  s.setTitle(o.title || '', o.sub, o.extra);
   s.close = function (reason) {
     if (s.closed) return;
     s.closed = true;
