@@ -3,5 +3,6 @@
 const CONFIG = {
   api: 'https://script.google.com/macros/s/AKfycbw0cnSGi3YeWnjVVjoiGg08ak4Yb3f0qoUEtrLY7CmQ0kWGPrvtYhjcuKL-QOIQVsoiKg/exec',
   apiTest: 'https://script.google.com/macros/s/AKfycbz6n-iFspgaJeCduh_BbuEsiObW6G1BE8udZYIGwTRx_YcECyiBxlN4O_Ok5zJqlsk/exec',
-  version: 'V2.12',
+  // V2.XX.XXX：XX＝V2 的第幾版，XXX＝總版本號（54＋XX）。sw.js 的 V 要一起改
+  version: 'V2.13.067',
 };
