@@ -27,7 +27,7 @@ const GUIDE = (function () {
       { el: c('.btns'), title: '掃不到就用打的', text: '輸入條碼下面的數字，按「儲存」。' },
     ],
     more: [
-      { el: q('#v-more .group'), title: '先把條碼綁好', text: '還沒綁條碼的藥會列在這裡，一個一個掃，之後盤點就不用打字。', when: function () { return S.st.hasDrugs; } },
+      { el: q('#v-more .group:not(.upd)'), title: '先把條碼綁好', text: '還沒綁條碼的藥會列在這裡，一個一個掃，之後盤點就不用打字。', when: function () { return S.st.hasDrugs; } },
       { el: q('#v-more .seg'), title: '深色或淺色', text: '「自動」會跟著手機切換。' },
       { el: q('#v-more .use'), title: '給同事用、放到桌面', text: '同事掃 QR code 就能用。加到手機桌面後，像 App 一樣點圖示就開。這份教學也可以在這裡重看。' },
     ],

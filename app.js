@@ -364,6 +364,7 @@ views.more = (function () {
   v.render = function () {
     body.textContent = '';
     const row = function (t, s, on, right) { return h('button.row', { type: 'button', onclick: on }, h('div.m', null, h('div.t', null, t), s ? h('div.s', null, s) : null), right || null, chev()); };
+    if (UPD.ready) body.appendChild(h('div.group.upd', null, row('有新版本', '按這裡更新，還沒送出的資料會留著', function () { location.reload(); })));
     const g = [];
     if (S.st.hasDrugs) {
       const un = S.items ? S.items.items.filter(function (i) { return i.barcodes && !i.barcodes.length; }) : null;
@@ -377,7 +378,7 @@ views.more = (function () {
     body.appendChild(h('div.hd', null, '外觀'));
     body.appendChild(h('div.group', null, h('div.qrow', null, h('div.m', null, h('div.t', null, '顏色'), h('div.s', null, '自動＝跟著手機')), seg)));
     body.appendChild(h('div.hd', null, '使用'));
-    body.appendChild(h('div.group.use', null, row('給同事用', '同事掃 QR code 就能用，不用登入', shareSheet), installRow(row), row('使用教學', '再看一次怎麼用', function () { GUIDE.replay(); }), row('重新同步', S.itemsAt || S.prodAt ? '上次 ' + new Date(Math.max(S.itemsAt, S.prodAt)).toTimeString().slice(0, 5) : '還沒同步過', function () { S.online = true; pump(); syncAll(); toast('重新同步中…'); })));
+    body.appendChild(h('div.group.use', null, row('給同事用', '同事掃 QR code 就能用，不用登入', shareSheet), installRow(row), row('使用教學', '再看一次怎麼用', function () { GUIDE.replay(); }), row('重新同步', S.itemsAt || S.prodAt ? '上次 ' + new Date(Math.max(S.itemsAt, S.prodAt)).toTimeString().slice(0, 5) : '還沒同步過', function () { S.online = true; pump(); syncAll(); toast('重新同步中…'); }), row('檢查更新', '現在是 ' + CONFIG.version, UPD.manual)));
     body.appendChild(h('div.empty', { style: 'font-size:13px' }, (S.test ? '測試版：資料寫進「測試用副本」，不會改到正式庫存' : ''), h('br'), h('button.link', { type: 'button', onclick: diagSheet }, '版本 ' + CONFIG.version + '（返回鍵診斷）')));
   };
   return v;
@@ -428,7 +429,7 @@ function buildStore() {
   Object.keys(views).forEach(function (k) { if (views[k].el && views[k].hide) views[k].hide(); views[k].el = null; });
   app.textContent = '';
   tabs.forEach(function (t) { app.appendChild(views[t[0]].build()); });
-  app.appendChild(h('nav.tabbar', null, tabs.map(function (t) { return h('button', { type: 'button', 'data-v': t[0], onclick: function () { go(t[0]); } }, icon(t[2]), h('span', null, t[1])); })));
+  app.appendChild(h('nav.tabbar', null, tabs.map(function (t) { return h('button', { type: 'button', class: t[0] === 'more' && UPD.ready ? 'dot' : '', 'data-v': t[0], onclick: function () { go(t[0]); } }, icon(t[2]), h('span', null, t[1])); })));
   const want = store.get('view', ''); go(tabs.some(function (t) { return t[0] === want; }) ? want : tabs[0][0]);
 }
 function enter(st) {
@@ -456,29 +457,39 @@ function readHash() { const p = new URLSearchParams(location.hash.slice(1)); ret
 /* ---------- 返回鍵：一次退一層，到最外層要按兩次才離開 ----------
  * 1. Android 的 Chrome 系列：用 CloseWatcher 接住返回鍵，沒碰過螢幕也有效。
  * 2. 其他瀏覽器和 App 內建的瀏覽器：在紀錄裡多放幾格，按返回只會退掉一格。
- *    Chrome 會跳過「放了之後沒碰過螢幕」的格子，所以每次點螢幕都補滿。 */
+ *    只在碰螢幕時放，每次碰都補滿。三星瀏覽器也走這條。 */
 /* 診斷：記下返回時手機實際發生什麼，程式被關掉也留著。更多 → 點版本號可以看 */
 const DIAG = {
   list: (function () { try { return JSON.parse(localStorage.getItem('ps_diag')) || []; } catch (e) { return []; } })(),
   add: function (t) { const d = new Date(), p = function (n, l) { return String(n).padStart(l || 2, '0'); }; DIAG.list.push(p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + '.' + p(d.getMilliseconds(), 3) + ' ' + t); DIAG.list = DIAG.list.slice(-60); try { localStorage.setItem('ps_diag', JSON.stringify(DIAG.list)); } catch (e) { /* 記不了就算了 */ } },
   env: function () {
     const m = ['standalone', 'fullscreen', 'minimal-ui', 'browser'].filter(function (x) { return window.matchMedia('(display-mode: ' + x + ')').matches; }).join('+') || '?';
-    return ['版本 ' + CONFIG.version + (ENV.test ? ' 測試版' : ''), '開啟方式 ' + m + (/; wv\)/.test(navigator.userAgent) ? '（App 內建瀏覽器）' : '') + (/^android-app/.test(document.referrer) ? ' 來自 ' + document.referrer : ''), 'CloseWatcher ' + ('CloseWatcher' in window ? '有' : '沒有') + (BACK.w ? '，已掛上' : '，沒掛上'), '返回紀錄 第 ' + backAt() + ' 格，共 ' + history.length, navigator.userAgent];
+    return ['版本 ' + CONFIG.version + (ENV.test ? ' 測試版' : ''), '開啟方式 ' + m + (/; wv\)/.test(navigator.userAgent) ? '（App 內建瀏覽器）' : '') + (/^android-app/.test(document.referrer) ? ' 來自 ' + document.referrer : ''), 'CloseWatcher ' + ('CloseWatcher' in window ? '有' : '沒有') + (BACK.w ? '，已掛上' : '，沒用'), '返回紀錄 第 ' + backAt() + ' 格，共 ' + history.length + (window.navigation ? '，可返回=' + navigation.canGoBack : ''), DIAG.os || '', navigator.userAgent];
   },
 };
-const BACK = { spare: 4, quiet: 0, leaving: 0, w: null };
+const BACK = { spare: 6, quiet: 0, leaving: 0, w: null, fresh: true };
 function backAt() { return (history.state && history.state.ps) || 0; }
-function armBack() {
+/** 放返回用的格子。只能在手指碰螢幕的當下放：沒碰就放，瀏覽器會把整頁標成「可跳過」，
+ *  三星瀏覽器會當成沒有上一頁，之後按返回就直接關掉程式（2026-12-30 實機紀錄） */
+function armBack(e) {
   clearTimeout(BACK.leaving); BACK.leaving = 0;
-  try { let i = backAt(); if (!history.state || history.state.ps === undefined) history.replaceState({ ps: 0 }, '', location.href); while (i < BACK.spare) history.pushState({ ps: ++i }, '', location.href); } catch (e) { /* 不支援就照瀏覽器原本的 */ }
+  try {
+    let i = backAt(); if (!history.state || history.state.ps === undefined) history.replaceState({ ps: 0 }, '', location.href);
+    const ua = navigator.userActivation;
+    if (e && e.isTrusted && (!ua || ua.isActive)) {
+      const to = Math.max(BACK.spare, BACK.fresh ? i + 1 : 0), from = i; BACK.fresh = false; // 重新整理後第一次碰也要放一格，瀏覽器才會重新判斷
+      while (i < to) history.pushState({ ps: ++i }, '', location.href);
+      if (i > from) DIAG.add('碰螢幕，補返回紀錄 ' + from + ' → ' + i + (window.navigation ? '，可返回=' + navigation.canGoBack : ''));
+    }
+  } catch (x) { DIAG.add('放返回紀錄失敗：' + x.message); }
   watchBack();
 }
 function watchBack() {
-  if (BACK.w || !('CloseWatcher' in window) || !/Android/i.test(navigator.userAgent)) return;
+  if (BACK.w || !('CloseWatcher' in window) || !/Android/i.test(navigator.userAgent) || /SamsungBrowser/i.test(navigator.userAgent)) return; // 三星有 CloseWatcher 但返回時不會通知
   try { BACK.w = new CloseWatcher(); BACK.w.onclose = function () { BACK.w = null; DIAG.add('返回：CloseWatcher 收到'); onBack(); }; } catch (e) { BACK.w = null; }
 }
 function onBack() {
-  if (stepBack()) { if (backAt() === 0) armBack(); else watchBack(); return; }
+  if (stepBack()) { watchBack(); return; }
   DIAG.add('最外層，提示再按一次'); toast('再按一次返回就會離開', { ms: 2500 });
   if (backAt() > 0) { BACK.quiet = Date.now(); history.go(-backAt()); } // 先安靜地退到底，下一次返回才會真的離開
   clearTimeout(BACK.leaving); BACK.leaving = setTimeout(armBack, 2500);
@@ -504,7 +515,8 @@ window.addEventListener('popstate', function () {
 });
 ['click', 'touchend'].forEach(function (n) { document.addEventListener(n, armBack, true); });
 armBack();
-DIAG.add('── 打開 ' + CONFIG.version + '，紀錄 ' + history.length + ' 格' + (BACK.w ? '，CloseWatcher 已掛上' : '，沒有 CloseWatcher'));
+DIAG.add('── 打開 ' + CONFIG.version + '，紀錄 ' + history.length + ' 格' + (BACK.w ? '，CloseWatcher 已掛上' : '，不用 CloseWatcher'));
+try { navigator.userAgentData.getHighEntropyValues(['platformVersion', 'model']).then(function (x) { DIAG.os = x.platform + ' ' + x.platformVersion + ' ' + x.model; }).catch(function () { /* 不給就算了 */ }); } catch (e) { /* 沒有這個功能 */ }
 document.addEventListener('pointerup', function () { DIAG.add('第一次碰螢幕'); }, { once: true, capture: true });
 window.addEventListener('pagehide', function () { DIAG.add('頁面被關掉或離開，停在第 ' + backAt() + ' 格' + (BACK.w ? '，CloseWatcher 還掛著但沒收到' : '')); });
 document.addEventListener('visibilitychange', function () { DIAG.add(document.hidden ? '畫面看不到了' : '畫面回來了'); });
@@ -560,11 +572,33 @@ async function boot() {
 }
 
 if (isIOS) { const m = document.querySelector('link[rel=manifest]'); if (m) m.remove(); } // iPhone 照現在的網址（帶密鑰）加到主畫面
-if ('serviceWorker' in navigator && location.protocol === 'https:') {
-  const had = !!navigator.serviceWorker.controller;
-  navigator.serviceWorker.register('sw.js').catch(function () { /* 不能離線打開而已 */ });
-  navigator.serviceWorker.addEventListener('controllerchange', function () { if (had && !document.querySelector('.view.on h1')) { location.reload(); return; } // 畫面本來就沒出來：直接換新版
-    if (had) toast('有新版本', { action: '更新', ms: 12000, onaction: function () { location.reload(); } }); });
+/* 換新版：打開時、切回來時都檢查。提示錯過也沒關係，「更多」會留一個更新按鈕 */
+const UPD = { ready: false, reg: null, at: 0, had: false };
+UPD.offer = function () { toast('有新版本', { action: '更新', ms: 12000, onaction: function () { location.reload(); } }); };
+UPD.check = function () { if (!UPD.reg) return Promise.resolve(); UPD.at = Date.now(); return UPD.reg.update(); };
+/** 「更多」裡按的檢查：回傳前先等新版下載完 */
+UPD.manual = async function () {
+  if (UPD.ready || !UPD.reg) { location.reload(); return; } // 瀏覽器不支援離線存檔：重開就是新版
+  const close = toast('檢查中…', { ms: 30000 });
+  try { await UPD.check(); } catch (e) { close(); toast('連不上，等一下再試', { kind: 'bad' }); return; }
+  if (UPD.reg.installing || UPD.reg.waiting) { setTimeout(close, 30000); UPD.closeWait = close; return; } // 下載完會自己跳「有新版本」
+  close(); if (!UPD.ready) toast('已經是最新版 ' + CONFIG.version, { kind: 'ok' });
+};
+if ('serviceWorker' in navigator && window.isSecureContext) {
+  UPD.had = !!navigator.serviceWorker.controller;
+  navigator.serviceWorker.register('sw.js').then(function (r) { UPD.reg = r; UPD.at = Date.now(); }).catch(function () { /* 不能離線打開而已 */ });
+  navigator.serviceWorker.addEventListener('controllerchange', function () {
+    if (!UPD.had) { UPD.had = true; return; } // 第一次安裝，不是更新
+    if (!document.querySelector('.view.on h1')) { location.reload(); return; } // 畫面本來就沒出來：直接換新版
+    UPD.ready = true; if (UPD.closeWait) UPD.closeWait();
+    const b = document.querySelector('.tabbar [data-v=more]'); if (b) b.classList.add('dot');
+    if (S.view === 'more') views.more.render();
+    UPD.offer();
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) return;
+    if (UPD.ready) UPD.offer(); else if (Date.now() - UPD.at > 60000) UPD.check().catch(function () { /* 沒網路，下次再看 */ });
+  });
 }
 /* 最後一道保護：出錯而且畫面是空的，就給「重新載入」，不要整片空白 */
 function rescue() {
