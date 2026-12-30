@@ -378,6 +378,8 @@ views.more = (function () {
     } }, t); }));
     body.appendChild(h('div.hd', null, '外觀'));
     body.appendChild(h('div.group', null, h('div.qrow', null, h('div.m', null, h('div.t', null, '顏色'), h('div.s', null, '自動＝跟著手機')), seg)));
+    body.appendChild(h('div.hd', null, '版本'));
+    body.appendChild(h('div.group', null, row('回正式版', '現在是測試版，資料不會改到正式庫存', function () { try { localStorage.setItem('ps_env', 'prod'); } catch (e) { /* V2.20 以前的正式版才看這個 */ } location.href = '../'; })));
     body.appendChild(h('div.hd', null, '使用'));
     body.appendChild(h('div.group.use', null, row('給同事用', '同事掃 QR code 就能用，不用登入', shareSheet), installRow(row), row('使用教學', '再看一次怎麼用', function () { GUIDE.replay(); }), row('重新同步', S.itemsAt || S.prodAt ? '上次 ' + new Date(Math.max(S.itemsAt, S.prodAt)).toTimeString().slice(0, 5) : '還沒同步過', function () { S.online = true; pump(); syncAll(); toast('重新同步中…'); }), row('檢查更新', '現在是 ' + CONFIG.version, UPD.manual)));
     body.appendChild(h('div.empty', { style: 'font-size:13px' }, (S.test ? '測試版：資料寫進「測試用副本」，不會改到正式庫存' : ''), h('br'), h('span.ver', { onclick: verTap }, '版本 ' + CONFIG.version)));
