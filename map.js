@@ -2,7 +2,8 @@
 'use strict';
 
 const HUES = [212, 32, 145, 350, 265, 48, 185, 15, 300, 95];
-const ROW_H = 19, GAP = 22; // 一格多高、層和層之間的距離
+const ROW_H = 19, GAP = 42; // 一格多高、層和層之間的距離；手機把間距縮小、方塊加高，總長度差不多
+const ROW_H_S = 20.5, GAP_S = 35;
 const newId = function () { return 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); };
 
 /* ---------- 資料和擺放規則（不碰畫面） ---------- */
@@ -89,8 +90,9 @@ async function loadMap() {
 views.map = (function () {
   const v = { el: null };
   let scroll, map, ghost, pill, tipLbl, sb, tray, note, editBtn, undoBtn, layN, lessBtn, plusBtn, W = 0, zoom = 1, editing = false, sel = '', drag = null, els = {}, ro = null, zoomBtn;
-  const layerH = function () { return MAP.rows * ROW_H * (zoom > 1 ? 1.35 : 1); }, cw = function () { return W * zoom / MAP.cols; }, ch = function () { return layerH() / MAP.rows; };
-  const top = function (l) { return 26 + (l - 1) * (layerH() + GAP + 20); };
+  const slim = function () { return W < 500; };
+  const layerH = function () { return MAP.rows * (slim() ? ROW_H_S : ROW_H) * (zoom > 1 ? 1.35 : 1); }, cw = function () { return W * zoom / MAP.cols; }, ch = function () { return layerH() / MAP.rows; };
+  const top = function (l) { return 26 + (l - 1) * (layerH() + (slim() ? GAP_S : GAP)); };
   const place = function (el, b) { el.style.transform = 'translate3d(' + b.x * cw() + 'px,' + (top(b.layer) + (MAP.rows - b.y - b.h) * ch()) + 'px,0)'; el.style.width = b.w * cw() + 'px'; el.style.height = b.h * ch() + 'px'; };
 
   v.build = function () {
@@ -146,6 +148,7 @@ views.map = (function () {
       place(el, b); paint(el, b); el.classList.toggle('sel', editing && sel === b.id);
       if (noAnim) { void el.offsetWidth; el.style.transition = ''; }
     });
+    tidy();
     Object.keys(els).forEach(function (id) { if (!live[id]) { const el = els[id]; delete els[id]; el.classList.add('gone'); setTimeout(function () { el.remove(); }, 260); } });
     layN.textContent = MAP.layers; lessBtn.disabled = MAP.layers <= 1; plusBtn.disabled = MAP.layers >= 8; undoBtn.disabled = !MAP.undo.length;
     editBtn.classList.toggle('hidden', editing);
@@ -161,33 +164,79 @@ views.map = (function () {
   /** 這種藥在移動架上的數量；沒連到藥品就是 null */
   const locOf = function (key) { const it = key ? itemByKey(key) : null; return it && it.locs ? it.locs.filter(function (x) { return x.name === S.st.map; })[0] || null : null; };
   const isZero = function (loc) { return !!loc && Number(loc.qty) === 0 && !!loc.time; };
-  /** 一箱好幾種藥時一種一行：每行都放得下就回傳字級，放不下回傳 0 */
-  function rowsFit(list, w, hh) {
-    const wpx = w * cw() - 12, row = (hh * ch() - 5) / list.length - 1;
-    for (let fs = 14; fs >= 9.5; fs -= .5) if (list.every(function (d) { const loc = locOf(d.key), cap = wpx / fs - (loc ? wide(fmtNum(loc.qty)) + .6 : 0); return nameLines(d.name, cap) * fs * 1.16 <= row; })) return fs;
-    return 0;
+  /* 方塊裡的字：用實際的字型量寬度，算出放得下的最大字級。藥名和劑量各自一行，劑量絕不從中間拆開 */
+  const pen = document.createElement('canvas').getContext('2d'); let widths = {}, font = '';
+  /** 字級 1px 時有多寬 */
+  function wide(t) { if (!font) font = getComputedStyle(document.body).fontFamily; if (widths[t] === undefined) { pen.font = '700 100px ' + font; widths[t] = pen.measureText(t).width / 100 * 1.015 + .01; } return widths[t]; }
+  const widest = function (lines) { return Math.max.apply(null, lines.map(wide)); };
+  /** 「易安穩 5/160mg」→ ['易安穩', '5/160mg']；沒有劑量就是 [名稱, ''] */
+  function parts(name) { const m = /^(.*\S)\s+(\d\S*)$/.exec(name); return m ? [m[1], m[2]] : [name, '']; }
+  /** 藥名切成 n 行，最寬的那行越短越好；中文哪裡都能斷，英文和數字不拆。切不了回傳 null */
+  function cut(t, n) {
+    if (n === 1) return [t];
+    const k = t.match(/[\u2e80-\uffff]|[^\u2e80-\uffff\s]+|\s+/g) || []; let best = null;
+    for (let i = 1; i < k.length; i++) {
+      if (/^[)\]）」、，]/.test(k[i])) continue;
+      const a = k.slice(0, i).join('').trim(), r = k.slice(i).join('').trim(); if (!a || !r) continue;
+      const rest = cut(r, n - 1); if (!rest) continue;
+      const c = [a].concat(rest), w = widest(c); if (!best || w < best.w - .01) best = { w: w, c: c };
+    }
+    return best && best.c;
   }
+  /** 一種藥：試一行、藥名＋劑量兩行、藥名再折行，挑字最大的。手機上統一用兩行，看起來才整齊 */
+  function oneFit(name, w, hh, max) {
+    const p = parts(name), tries = p[1] ? [[name]] : []; let best = null;
+    for (let n = 1; n <= 3; n++) { const c = cut(p[0], n); if (!c) break; tries.push(p[1] ? c.concat(p[1]) : c); }
+    tries.forEach(function (lines) {
+      const split = p[1] && lines.length > 1, nm = split ? lines.slice(0, -1) : lines; let a = Math.min(max, w / widest(nm)), d = split ? Math.min(max, w / wide(p[1])) : 0;
+      if (split) { a = Math.min(a, d * 1.3); d = Math.min(d, a * 1.1); }
+      const k = Math.min(1, hh / ((a * nm.length + d) * 1.15)); a *= k; d *= k;
+      const score = Math.min(a, d || a) * (1 - .25 * (nm.length - 1) - (split ? .05 : 0)) * (slim() && p[1] && !split ? .75 : 1);
+      if (!best || score > best.score + .01) best = { score: score, lines: lines.map(function (t, i) { return { t: t, fs: split && i === lines.length - 1 ? d : a }; }) };
+    });
+    return best.lines;
+  }
+  /** 一箱好幾種藥，每一種都要有名稱、劑量和數量。回傳 { fs, rows }；真的放不下回傳 null
+   *  數量放在右邊；劑量太長就讓劑量自己用一整行（top），數量跟在藥名後面 */
+  function rowsFit(list, w, hh) {
+    const wpx = w * cw() - 13, hpx = hh * ch() - 5;
+    const d = list.map(function (x) { const loc = locOf(x.key), q = loc ? fmtNum(loc.qty) : ''; return { name: x.name, p: parts(x.name), q: q, qw: q ? wide(q) + .45 : 0, none: isZero(loc) }; });
+    for (let fs = 14; fs >= 8; fs -= .5) {
+      const cap = wpx / fs, rows = d.map(function (x) {
+        if (wide(x.name) + x.qw <= cap) return { lines: [x.name], top: false };
+        const two = x.p[1] ? x.p : cut(x.name, 2); if (!two) return null;
+        if (widest(two) + x.qw <= cap) return { lines: two, top: false };
+        return wide(two[0]) + x.qw <= cap && wide(two[1]) <= cap ? { lines: two, top: true } : null;
+      });
+      if (!rows.every(Boolean) || rows.reduce(function (n, r) { return n + r.lines.length * fs * 1.15 + 2.5; }, 0) > hpx) continue;
+      const top = rows.some(function (r) { return r.top; });
+      return { fs: fs, rows: rows.map(function (r, i) { return { lines: r.lines, top: top && r.lines.length > 1, q: d[i].q, none: d[i].none }; }) };
+    }
+    return null;
+  }
+  const line = function (t, fs, cap) { const el = h('span.ln', fs ? { style: 'font-size:' + fs.toFixed(2) + 'px' } : null, t); el._cap = cap; return el; };
   function paint(el, b) {
-    const list = MAP.drugs(b), inn = el.firstChild, wpx = b.w * cw() - 9, hpx = b.h * ch() - 5, many = list.length > 1, fit = many ? rowsFit(list, b.w, b.h) : 0;
+    const list = MAP.drugs(b), inn = el.firstChild, wpx = b.w * cw() - 9, hpx = b.h * ch() - 5, many = list.length > 1, fit = many ? rowsFit(list, b.w, b.h) : null;
     inn.style.setProperty('--h', HUES[b.color % HUES.length]); el.style.setProperty('--d', '-' + (b.id.charCodeAt(b.id.length - 1) % 7) * 40 + 'ms');
-    inn.textContent = ''; inn.classList.toggle('rows', fit > 0); el.classList.toggle('sm', wpx < 56 || hpx < 44);
+    inn.textContent = ''; inn.classList.toggle('rows', !!fit); el.classList.toggle('sm', wpx < 56 || hpx < 44);
     el.classList.toggle('zero', list.length > 0 && list.every(function (d) { return isZero(locOf(d.key)); }));
     el.setAttribute('aria-label', MAP.label(b) + '，第 ' + b.layer + ' 層' + list.map(function (d) { const loc = locOf(d.key); return loc ? '，' + (many ? d.name + ' ' : S.st.map + ' ') + fmtNum(loc.qty) : ''; }).join(''));
-    if (fit) { list.forEach(function (d) { const loc = locOf(d.key); inn.appendChild(h('div.dr', { class: isZero(loc) ? 'none' : '', style: 'font-size:' + fit + 'px' }, h('span.nm', null, d.name), loc ? h('span.q', null, fmtNum(loc.qty)) : null)); }); return; }
+    if (fit) {
+      fit.rows.forEach(function (r) {
+        const q = r.q ? h('span.q', null, r.q) : null, cap = wpx - 4;
+        inn.appendChild(h('div.dr', { class: (r.none ? 'none' : '') + (r.top ? ' top' : ''), style: 'font-size:' + fit.fs + 'px;flex-grow:' + r.lines.length },
+          r.top ? [h('div.hl', null, line(r.lines[0], 0, cap - wide(r.q || '') * fit.fs), q), line(r.lines[1], 0, cap)] : [h('span.nm', null, r.lines.map(function (t) { return line(t, 0, cap - wide(r.q || '') * fit.fs); })), q]));
+      });
+      return;
+    }
     const loc = !many && list[0] ? locOf(list[0].key) : null, q = many ? '+' + (list.length - 1) + (wpx > 36 ? ' 種' : '') : loc ? fmtNum(loc.qty) : '', showQ = q !== '' && (many ? hpx > 26 : hpx > 34);
-    const name = !list.length ? '未命名' : many && !showQ ? list.length + ' 種' : list[0].name, useH = hpx - (showQ ? 13 : 0); let fs = 17;
-    while (fs > 8 && nameLines(name, wpx / fs) * fs * 1.16 > useH) fs -= .5; // 字縮到整個名字放得下為止
-    add(inn, [h('span.nm', { style: 'font-size:' + fs + 'px;-webkit-line-clamp:' + Math.max(1, Math.floor(useH / (fs * 1.14))) }, name), showQ ? h('span.q', null, q) : null]);
+    const name = !list.length ? '未命名' : many && !showQ ? list.length + ' 種' : list[0].name;
+    add(inn, [h('span.nm', null, oneFit(name, wpx, hpx - (showQ ? 14 : 0), slim() ? 16 : 17).map(function (x) { return line(x.t, x.fs, wpx); })), showQ ? h('span.q', null, q) : null]);
   }
-  /** 這個名字在一行 cap 個字寬的方塊裡要幾行；中文可以斷在任何地方，英文和數字盡量不拆 */
-  const wide = function (s) { let n = 0; for (const c of s) n += /[\u2e80-\uffff]/.test(c) ? 1 : /[mwMW]/.test(c) ? .95 : /[A-Z]/.test(c) ? .74 : .66; return n * 1.03; };
-  function nameLines(name, cap) {
-    let lines = 1, at = 0; cap *= .94;
-    (name.match(/[\u2e80-\uffff]|[^\u2e80-\uffff\s]+/g) || []).forEach(function (t, i, all) {
-      const w = wide(t); if (w > cap) { lines = 99; return; }
-      const gap = at && !/[\u2e80-\uffff]/.test(t) ? .3 : 0; if (at + gap + w > cap) { lines++; at = w; } else at += gap + w;
-    });
-    return lines;
+  /** 保險：手機實際畫出來比量到的寬（例如換了系統字型），就再縮小，劑量不能被切掉 */
+  function tidy() {
+    const l = Array.from(map.querySelectorAll('.ln')), w = l.map(function (x) { return x.offsetWidth; });
+    l.forEach(function (x, i) { if (w[i] > x._cap + 1) x.style.fontSize = Math.max(6, parseFloat(getComputedStyle(x).fontSize) * x._cap / w[i]) + 'px'; });
   }
   function makeBlock(id) {
     const el = h('div.blk', { role: 'button', tabIndex: 0 }, h('div.in'), h('div.hd2'));
@@ -386,10 +435,10 @@ views.map = (function () {
   }
   /** 放了第 2、3 種藥：旁邊或上面有空間，就拉大到每種都看得到；沒空間就維持原樣 */
   function grow(b) {
-    const list = MAP.drugs(b); const good = 11; if (rowsFit(list, b.w, b.h) >= good) return; let best = null;
+    const list = MAP.drugs(b); const good = 11; const size = function (w, hh) { const f = rowsFit(list, w, hh); return f ? f.fs : 0; }; if (size(b.w, b.h) >= good) return; let best = null;
     for (let w = b.w; w <= Math.min(MAP.cols, b.w + 8); w++) for (let hh = b.h; hh <= MAP.rows; hh++) {
       const cost = (w - b.w) + (hh - b.h) * 2; if (best && cost >= best.cost) continue;
-      if (rowsFit(list, w, hh) < good) continue;
+      if (size(w, hh) < good) continue;
       for (let x = b.x; x >= Math.max(0, b.x - (w - b.w)); x--) if (MAP.free(b.layer, x, b.y, w, hh, b.id)) { best = { x: x, w: w, h: hh, cost: cost }; break; }
     }
     if (best) { b.x = best.x; b.w = best.w; b.h = best.h; }

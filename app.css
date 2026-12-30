@@ -174,7 +174,7 @@ button.row:active { background: var(--fill); transition: background 0s; }
 .editing .blk { touch-action: none; cursor: grab; }
 .blk .in { position: relative; width: 100%; height: 100%; border-radius: 7px; display: flex; flex-direction: column; align-items: center; justify-content: center; overflow: hidden; padding: 1px 3px; background: hsl(var(--h) 85% 88%); color: hsl(var(--h) 60% 22%); box-shadow: inset 0 0 0 1px hsl(var(--h) 45% 62% / .55); transition: box-shadow .25s, transform .4s var(--pop), filter .3s; line-height: 1.14; font-weight: 600; }
 :root[data-theme="dark"] .blk .in { background: hsl(var(--h) 38% 27%); color: hsl(var(--h) 80% 90%); box-shadow: inset 0 0 0 1px hsl(var(--h) 45% 52% / .6); }
-.blk .nm { overflow: hidden; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow-wrap: anywhere; max-width: 100%; }
+.blk .nm { display: flex; flex-direction: column; align-items: center; } .blk .ln { flex: none; white-space: nowrap; }
 .blk .q { font-size: 11px; font-weight: 700; opacity: .72; font-variant-numeric: tabular-nums; }
 .blk:active .in { filter: brightness(.94); } .blk.zero .in { opacity: .55; }
 .blk.lift { transition: none; z-index: 9; cursor: grabbing; } .blk.lift .in { transform: scale(1.06); box-shadow: 0 14px 28px rgba(0, 0, 0, .3), inset 0 0 0 1px hsl(var(--h) 45% 62%); }
@@ -233,8 +233,8 @@ button.big { display: flex; align-items: center; justify-content: space-between;
 
 /* 一箱好幾種藥 */
 .blk .in.rows { justify-content: stretch; align-items: stretch; padding: 1px 0; }
-.blk .dr { flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 6px; text-align: left; transition: opacity .25s; } .blk .dr + .dr { border-top: 1px solid hsl(var(--h) 45% 62% / .4); }
-.blk .dr .nm { -webkit-line-clamp: 2; } .blk .dr .q { font-size: 1em; flex: none; } .blk .dr.none { opacity: .5; } .blk .dr.off { opacity: .28; }
+.blk .dr { flex: 1 1 0; min-height: 0; display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 0 5px; text-align: left; transition: opacity .25s; } .blk .dr + .dr { border-top: 1px solid hsl(var(--h) 45% 62% / .4); }
+.blk .dr .nm { align-items: flex-start; } .blk .dr .q { font-size: 1em; flex: none; } .blk .dr.top { flex-direction: column; align-items: stretch; justify-content: center; gap: 0; } .blk .hl { display: flex; justify-content: space-between; gap: 4px; } .blk .dr.none { opacity: .5; } .blk .dr.off { opacity: .28; }
 .qrow button.m.name { text-align: left; } .qrow button.m.name .t { display: flex; align-items: center; gap: 4px; } .qrow button.m.name .t svg { width: 12px; height: 12px; color: var(--text3); flex: none; }
 .drow { display: flex; align-items: center; min-height: 58px; padding-left: 16px; padding-right: 6px; position: relative; } .drow .m { flex: 1; min-width: 0; text-align: left; padding: 8px 0; } .drow .t { font-weight: 600; } .drow .s { font-size: 13px; color: var(--text2); }
 .drow + .drow::before, .drow + .row::before { content: ""; position: absolute; left: 16px; right: 0; top: 0; border-top: .5px solid var(--line); } .addrow { position: relative; }
@@ -242,6 +242,7 @@ button.big { display: flex; align-items: center; justify-content: space-between;
 .addrow { color: var(--blue); font-weight: 500; gap: 8px; } .addrow svg { width: 20px; height: 20px; }
 .hint.spot { flex-wrap: nowrap; } .hint.spot span { flex: 0 1 auto; min-width: 0; } .hint.spot svg, .hint.spot .link { flex: none; }
 .blk .q { white-space: nowrap; }
+@media (max-width: 500px) { #v-map .mapScroll { margin: 0 -10px; } .blk .in:not(.rows) .q { font-size: 12px; } }
 
 /* 選起來的方塊：編輯內容 */
 .pill2 { position: absolute; left: 0; top: 0; z-index: 8; display: flex; align-items: center; gap: 5px; height: 36px; padding: 0 14px 0 11px; border-radius: 18px; background: var(--blue); color: #fff; font-size: 14.5px; font-weight: 600; white-space: nowrap; box-shadow: 0 4px 14px rgba(0, 0, 0, .3); opacity: 0; pointer-events: none; transition: transform .45s var(--ios), opacity .2s; } .pill2.on { opacity: 1; pointer-events: auto; } .pill2 svg { width: 17px; height: 17px; } .pill2:active { filter: brightness(.88); }
