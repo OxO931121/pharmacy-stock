@@ -167,6 +167,26 @@ function unplacedSheet() {
   }; draw();
 }
 
+/* ---------- 層架上的商品：盒子、扁盒、瓶子 ---------- */
+/** 樣子是從品名猜的（試算表沒有記包裝），只影響外觀 */
+function packShape(name) {
+  if (/貼|繃|膠帶|敷料|膏|紗布/.test(name)) return 'flat';
+  if (/錠|膠囊|粉|片|棒|盒|口罩/.test(name)) return '';
+  return /液|水|乳|露|噴|糖漿|油|酒精|凝膠|滴|洗|瓶|罐/.test(name) ? 'bot' : '';
+}
+/** 顏色照商品分類，同一類同一色 */
+function packHue(cat) { const i = S.prod ? S.prod.cats.indexOf(cat) : -1; return i < 0 ? null : Math.round(205 + i * 137.5) % 360; }
+/** 架上的字很小，先拿掉品名開頭的「(30#/盒)」；同一層有另一個只差這段的就不拿 */
+function packName(name, layer) { const cut = function (t) { return t.replace(/^\s*[(（][^)）]*[)）]\s*/, '') || t; }, c = cut(name); return layer.filter(function (x) { return cut(shelfProd(x).name) === c; }).length > 1 ? name : c; }
+function packView(x, layer, today, hit, tap) {
+  const p = shelfProd(x), lots = S.prod ? lotsOf(p.key) : [], m = lots.length ? monthsLeft(lots[0].exp) : null, near = m !== null && m <= 3, hue = packHue(p.cat);
+  const ok = lots.length > 0 && lots.every(function (k) { return String(k.time).slice(0, 10) === today; }), sum = fmtNum(lots.reduce(function (t, k) { return t + Number(k.qty); }, 0));
+  const el = h('button.pack', { type: 'button', class: (hit ? 'hit ' : '') + (lots.length ? '' : 'none'), title: p.name, 'aria-label': p.name + (lots.length ? '，' + sum + ' 個，最近 ' + lots[0].exp + (m === null ? '' : ' ' + monthsText(m)) : '，沒有在架的效期') + (ok ? '，今天盤過' : ''), onclick: function () { tap(p); } },
+    h('span.nm', null, packName(p.name, layer)),
+    h('span.pk', { class: packShape(p.name), style: hue === null ? null : '--h:' + hue + ';--s:62%' }, h('i.q', null, lots.length ? sum : '—'), near ? h('i.dt', { class: m < 1 ? '' : 'o' }) : null, ok ? tick(true) : null));
+  return { el: el, ok: ok, near: near };
+}
+
 /* ---------- 一個櫃位：每一層放什麼 ---------- */
 function openCab(id, hits) {
   let edit = false; const wrap = h('div');
@@ -174,27 +194,30 @@ function openCab(id, hits) {
   const s = openSheet({ title: id + ' 櫃位', extra: swap, body: [wrap], onclose: function () { SHELF.onchange = null; refreshViews(); } });
   const today = nowText().slice(0, 10);
   const draw = function (fresh) {
-    if (s.closed) return; const all = SHELF.inCab(id), n = SHELF.count(id), box = s.el.querySelector('.sbody'), y = box.scrollTop; let done = 0, near = 0; wrap.textContent = '';
-    const groups = [];
+    if (s.closed) return; const all = SHELF.inCab(id), n = SHELF.count(id), box = s.el.querySelector('.sbody'), y = box.scrollTop; let done = 0, near = 0;
+    const groups = [], rack = h('div.rack'), left = {}; wrap.querySelectorAll('.goods').forEach(function (g) { left[g.dataset.l] = g.scrollLeft; }); wrap.textContent = '';
     for (let i = 1; i <= n; i++) (function (layer) {
       const l = SHELF.inCab(id, layer);
-      groups.push(h('div.hd.lay', null, h('b', null, layerText(id, layer) + (layer === 1 ? '（最上面）' : '')), edit ? null : h('button.link', { type: 'button', 'aria-label': '掃描放入' + layerText(id, layer), onclick: function () { scanInto(id, layer, draw); } }, '掃描放入')));
+      if (!edit) {
+        rack.appendChild(h('div.lay', null, h('div.lh', null, h('b', null, layerText(id, layer) + (layer === 1 ? '（最上面）' : '')), l.length ? h('span', null, l.length + ' 個商品') : null, h('button.link', { type: 'button', 'aria-label': '掃描放入' + layerText(id, layer), onclick: function () { scanInto(id, layer, draw); } }, '掃描放入')),
+          h('div.goods', { 'data-l': layer }, l.length ? l.map(function (x) { const g = packView(x, l, today, hits && hits.indexOf(x.key) >= 0, function (p) { openProduct(p, { onclose: function () { setTimeout(draw, 0); } }); }); if (g.ok) done++; if (g.near) near++; return g.el; }) : h('div.nil', null, '還沒放商品')), h('div.plank')));
+        return;
+      }
+      groups.push(h('div.hd.lay', null, h('b', null, layerText(id, layer) + (layer === 1 ? '（最上面）' : ''))));
       groups.push(h('div.group', null, l.length ? l.map(function (x) {
-        const p = shelfProd(x), lots = S.prod ? lotsOf(p.key) : [], m = lots.length ? monthsLeft(lots[0].exp) : null, ok = lots.length && lots.every(function (k) { return String(k.time).slice(0, 10) === today; }), sum = lots.reduce(function (t, k) { return t + Number(k.qty); }, 0);
-        if (ok) done++; if (m !== null && m <= 3) near++;
-        const mid = h('div.m', null, h('div.t', null, p.name), h('div.s', { class: expClass(m) }, lots.length ? '最近 ' + lots[0].exp + (m === null ? '' : '　' + monthsText(m)) : '沒有在架的效期'));
-        if (edit) return h('div.row.crow.pl', null, h('button.minus', { type: 'button', 'aria-label': '從這層拿掉 ' + p.name, onclick: function () { SHELF.do([SHELF.del(x)]); draw(); toast('拿掉了 ' + p.name, { action: '復原', onaction: function () { SHELF.do([{ op: 'put', code: x.code, name: x.name, cab: x.cab, layer: x.layer }]); draw(); } }); } }, h('i')), h('button.m', { type: 'button', 'aria-label': '搬動 ' + p.name, onclick: function () { placeSheet(p, { from: x, done: draw }); } }, mid.childNodes[0], h('div.s', null, '點這裡搬到別的位置')), chev());
-        return h('button.row', { type: 'button', class: hits && hits.indexOf(x.key) >= 0 ? 'hitrow' : '', onclick: function () { openProduct(p, { onclose: function () { setTimeout(draw, 0); } }); } }, mid, ok ? tick(true) : null, h('span.v.big', null, lots.length ? fmtNum(sum) : '—'), chev());
+        const p = shelfProd(x), g = packView(x, l, today); if (g.ok) done++; if (g.near) near++;
+        return h('div.row.crow.pl', null, h('button.minus', { type: 'button', 'aria-label': '從這層拿掉 ' + p.name, onclick: function () { SHELF.do([SHELF.del(x)]); draw(); toast('拿掉了 ' + p.name, { action: '復原', onaction: function () { SHELF.do([{ op: 'put', code: x.code, name: x.name, cab: x.cab, layer: x.layer }]); draw(); } }); } }, h('i')), h('button.m', { type: 'button', 'aria-label': '搬動 ' + p.name, onclick: function () { placeSheet(p, { from: x, done: draw }); } }, h('div.t', null, p.name), h('div.s', null, '點這裡搬到別的位置')), chev());
       }) : h('div.row.nil', null, '還沒放商品')));
     })(i);
-    add(wrap, groups);
+    add(wrap, edit ? groups : [rack, all.length ? h('div.hint.rackHint', null, '盒子上的數字是架上數量，左右滑看整層。紅點：過期或不到 1 個月；橘點：3 個月內到期。') : null]);
+    rack.querySelectorAll('.goods').forEach(function (g) { g.scrollLeft = left[g.dataset.l] || 0; });
     const used = all.reduce(function (t, x) { return Math.max(t, x.layer); }, 1);
     const set = function (d) { const k = n + d; if (k < 1 || k > SHELF.max) return; if (k < used) { toast(layerText(id, n) + ' 還有商品，先搬走才能減', { kind: 'bad' }); return; } SHELF.do([{ op: 'layers', cab: id, n: k }]); buzz(6); draw(); };
     if (isDraw(id)) wrap.appendChild(h('div', { style: 'height:calc(14px + env(safe-area-inset-bottom, 0px))' })); // 抽屜的層數是固定的，不給改
     else wrap.appendChild(h('div.group', { style: 'margin:20px 0 calc(10px + env(safe-area-inset-bottom, 0px))' }, h('div.qrow', null, h('div.m', null, h('div.t', null, '這個櫃位有幾層')), h('div.stepper', null, h('button', { type: 'button', 'aria-label': '少一層', onclick: function () { set(-1); } }, '−'), h('span', null, n), h('button', { type: 'button', 'aria-label': '多一層', onclick: function () { set(1); } }, '+')))));
     swap.textContent = edit ? '完成' : '編輯'; swap.classList.toggle('hidden', !all.length && !edit);
     s.setTitle(id + ' 櫃位', all.length ? [all.length + ' 個商品', near ? '　' : null, near ? h('span.m-orange', null, near + ' 個快到期') : null, done ? '　今天盤了 ' + done + ' 個' : ''] : '到櫃位前面，按「掃描放入」一個一個掃', swap);
-    box.scrollTop = y; if (!fresh && hits) { const r = wrap.querySelector('.hitrow'); if (r) { box.scrollTop = r.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 90; } hits = null; }
+    box.scrollTop = y; if (!fresh && hits) { const r = wrap.querySelector('.pack.hit'); if (r) { const g = r.parentNode; g.scrollLeft = r.offsetLeft - (g.clientWidth - r.offsetWidth) / 2; box.scrollTop = r.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 90; } hits = null; }
   };
   SHELF.onchange = draw; draw(); GUIDE.sheet(['cab'], s);
 }
