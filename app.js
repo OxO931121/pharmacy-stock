@@ -379,7 +379,7 @@ views.more = (function () {
     body.appendChild(h('div.group', null, h('div.qrow', null, h('div.m', null, h('div.t', null, '顏色'), h('div.s', null, '自動＝跟著手機')), seg)));
     body.appendChild(h('div.hd', null, '使用'));
     body.appendChild(h('div.group.use', null, row('給同事用', '同事掃 QR code 就能用，不用登入', shareSheet), installRow(row), row('使用教學', '再看一次怎麼用', function () { GUIDE.replay(); }), row('重新同步', S.itemsAt || S.prodAt ? '上次 ' + new Date(Math.max(S.itemsAt, S.prodAt)).toTimeString().slice(0, 5) : '還沒同步過', function () { S.online = true; pump(); syncAll(); toast('重新同步中…'); }), row('檢查更新', '現在是 ' + CONFIG.version, UPD.manual)));
-    body.appendChild(h('div.empty', { style: 'font-size:13px' }, (S.test ? '測試版：資料寫進「測試用副本」，不會改到正式庫存' : ''), h('br'), h('button.link', { type: 'button', onclick: diagSheet }, '版本 ' + CONFIG.version + '（返回鍵診斷）')));
+    body.appendChild(h('div.empty', { style: 'font-size:13px' }, (S.test ? '測試版：資料寫進「測試用副本」，不會改到正式庫存' : ''), h('br'), h('span.ver', { onclick: verTap }, '版本 ' + CONFIG.version)));
   };
   return v;
 })();
@@ -458,7 +458,7 @@ function readHash() { const p = new URLSearchParams(location.hash.slice(1)); ret
  * 1. Android 的 Chrome 系列：用 CloseWatcher 接住返回鍵，沒碰過螢幕也有效。
  * 2. 其他瀏覽器和 App 內建的瀏覽器：在紀錄裡多放幾格，按返回只會退掉一格。
  *    只在碰螢幕時放，每次碰都補滿。三星瀏覽器也走這條。 */
-/* 診斷：記下返回時手機實際發生什麼，程式被關掉也留著。更多 → 點版本號可以看 */
+/* 診斷：記下返回時手機實際發生什麼，程式被關掉也留著。更多 → 連點版本號 10 下可以看 */
 const DIAG = {
   list: (function () { try { return JSON.parse(localStorage.getItem('ps_diag')) || []; } catch (e) { return []; } })(),
   add: function (t) { const d = new Date(), p = function (n, l) { return String(n).padStart(l || 2, '0'); }; DIAG.list.push(p(d.getHours()) + ':' + p(d.getMinutes()) + ':' + p(d.getSeconds()) + '.' + p(d.getMilliseconds(), 3) + ' ' + t); DIAG.list = DIAG.list.slice(-60); try { localStorage.setItem('ps_diag', JSON.stringify(DIAG.list)); } catch (e) { /* 記不了就算了 */ } },
@@ -520,6 +520,9 @@ try { navigator.userAgentData.getHighEntropyValues(['platformVersion', 'model'])
 document.addEventListener('pointerup', function () { DIAG.add('第一次碰螢幕'); }, { once: true, capture: true });
 window.addEventListener('pagehide', function () { DIAG.add('頁面被關掉或離開，停在第 ' + backAt() + ' 格' + (BACK.w ? '，CloseWatcher 還掛著但沒收到' : '')); });
 document.addEventListener('visibilitychange', function () { DIAG.add(document.hidden ? '畫面看不到了' : '畫面回來了'); });
+/** 連點版本號 10 下才打開（隔超過 1.5 秒就重算） */
+let verN = 0, verAt = 0;
+function verTap() { const t = Date.now(); verN = t - verAt < 1500 ? verN + 1 : 1; verAt = t; if (verN >= 10) { verN = 0; diagSheet(); } }
 function diagSheet() {
   const text = function () { return DIAG.env().join('\n') + '\n\n' + DIAG.list.slice().reverse().join('\n'); }, box = h('pre.diag', null, text());
   openSheet({ title: '返回鍵診斷', sub: '最新的在最上面，截圖或複製給 Claude', body: [box, h('div.btns', { style: 'padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px))' }, h('button.btn', { type: 'button', onclick: function () { DIAG.list = []; DIAG.add('清空，重新記錄'); box.textContent = text(); } }, '清空'), h('button.btn.fill', { type: 'button', onclick: async function () { try { await navigator.clipboard.writeText(text()); toast('已複製', { kind: 'ok' }); } catch (e) { toast('複製不了，請用截圖', { kind: 'bad' }); } } }, '複製'))] });
