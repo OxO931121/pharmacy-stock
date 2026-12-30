@@ -2,7 +2,7 @@
 'use strict';
 
 /* ---------- 手機上的儲存（存不進去也能用，只是重開要重新載入） ---------- */
-/* 正式版和測試版是同一個網頁：連結有 &t=1 的是測試版。兩邊在手機上的資料用不同開頭存，不會混到 */
+/* 根目錄永遠是正式版，測試版在 test/。舊的測試連結（&t=1）會轉去 test/（toTest）。兩邊在手機上的資料用不同開頭存，不會混到 */
 const ENV = { test: false, get pre() { return ENV.test ? 'ps.' : 'pp.'; }, get api() { return ENV.test ? CONFIG.apiTest : CONFIG.api; } };
 const store = {
   get: function (k, d) { try { const v = localStorage.getItem(ENV.pre + k); return v === null ? d : JSON.parse(v); } catch (e) { return d; } },
@@ -379,7 +379,7 @@ views.more = (function () {
     body.appendChild(h('div.group', null, h('div.qrow', null, h('div.m', null, h('div.t', null, '顏色'), h('div.s', null, '自動＝跟著手機')), seg)));
     body.appendChild(h('div.hd', null, '使用'));
     body.appendChild(h('div.group.use', null, row('給同事用', '同事掃 QR code 就能用，不用登入', shareSheet), installRow(row), row('使用教學', '再看一次怎麼用', function () { GUIDE.replay(); }), row('重新同步', S.itemsAt || S.prodAt ? '上次 ' + new Date(Math.max(S.itemsAt, S.prodAt)).toTimeString().slice(0, 5) : '還沒同步過', function () { S.online = true; pump(); syncAll(); toast('重新同步中…'); }), row('檢查更新', '現在是 ' + CONFIG.version, UPD.manual)));
-    body.appendChild(h('div.empty', { style: 'font-size:13px' }, (S.test ? '測試版：資料寫進「測試用副本」，不會改到正式庫存' : ''), h('br'), h('span.ver', { onclick: verTap }, '版本 ' + CONFIG.version)));
+    body.appendChild(h('div.empty', { style: 'font-size:13px' }, (S.test ? '測試版：資料寫進「測試用副本」，不會改到正式庫存' : ''), h('br'), h('span.ver', { onclick: verTap, onpointerdown: verHold, onpointerup: verFree, onpointerleave: verFree, onpointercancel: verFree, oncontextmenu: function (e) { e.preventDefault(); } }, '版本 ' + CONFIG.version)));
   };
   return v;
 })();
@@ -523,6 +523,15 @@ document.addEventListener('visibilitychange', function () { DIAG.add(document.hi
 /** 連點版本號 10 下才打開（隔超過 1.5 秒就重算） */
 let verN = 0, verAt = 0;
 function verTap() { const t = Date.now(); verN = t - verAt < 1500 ? verN + 1 : 1; verAt = t; if (verN >= 10) { verN = 0; diagSheet(); } }
+/** 隱藏入口：按住版本號 1 秒切到測試版。密鑰用這支手機開過測試版時存的，不寫在程式裡 */
+let verT = 0;
+function verFree() { clearTimeout(verT); verT = 0; }
+function verHold() { verFree(); verT = setTimeout(testDoor, 1000); }
+async function testDoor() {
+  verFree(); buzz(); let k = null; try { k = localStorage.getItem('ps.key'); } catch (e) { /* 當作沒開過 */ }
+  if (!k) { ask('這支手機還沒開過測試版', '先用測試版的連結打開一次，之後就能從這裡切換。', [{ text: '知道了', value: 0 }]); return; }
+  if (await ask('切換到測試版？', '測試版用的是測試資料，不會改到正式庫存。要回來時，到「更多」按「回正式版」。', [{ text: '取消', value: false }, { text: '切換', value: true }])) location.href = 'test/';
+}
 function diagSheet() {
   const text = function () { return DIAG.env().join('\n') + '\n\n' + DIAG.list.slice().reverse().join('\n'); }, box = h('pre.diag', null, text());
   openSheet({ title: '返回鍵診斷', sub: '最新的在最上面，截圖或複製給 Claude', body: [box, h('div.btns', { style: 'padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px))' }, h('button.btn', { type: 'button', onclick: function () { DIAG.list = []; DIAG.add('清空，重新記錄'); box.textContent = text(); } }, '清空'), h('button.btn.fill', { type: 'button', onclick: async function () { try { await navigator.clipboard.writeText(text()); toast('已複製', { kind: 'ok' }); } catch (e) { toast('複製不了，請用截圖', { kind: 'bad' }); } } }, '複製'))] });
@@ -535,8 +544,8 @@ function askKey(title, text) {
   const use = function (t) {
     const m = /[#&]k=([\w-]{8,64})/.exec(t), s = /[#&]s=([^&]+)/.exec(t); let sn = ''; try { sn = s ? decodeURIComponent(s[1]) : ''; } catch (e) { sn = ''; }
     if (!m) { toast('這不是庫存管理的 QR code', { kind: 'bad' }); return false; }
-    sc.stop(); const was = ENV.test; ENV.test = /[#&]t=1(&|$)/.test(t); KEY = m[1]; lost = false; history.replaceState(history.state, '', hashOf(sn));
-    if (was !== ENV.test) location.reload(); else boot(); return true;
+    sc.stop(); if (/[#&]t=1(&|$)/.test(t)) { toTest(m[1], sn); return true; } KEY = m[1]; lost = false; history.replaceState(history.state, '', hashOf(sn));
+    boot(); return true;
   };
   const sc = createScanner({ qr: true, label: '掃店裡的 QR code', tip: '對準 QR code', onfound: function (t) { if (!use(t)) setTimeout(sc.resume, 1500); } });
   hero([h('h1', null, title), h('p', null, text), sc.el, inp, h('button.btn', { type: 'button', onclick: function () { if (!use(inp.value)) shake(inp); } }, '繼續')]);
@@ -546,13 +555,13 @@ function askKey(title, text) {
 function serverHas(n) { const m = /^V2\.(\d+)/.exec(S.version || ''); return !!m && Number(m[1]) >= n; }
 function useStart(d) { S.stores = d.stores; S.test = d.test; S.version = d.version; }
 
+/** 測試版的連結交給 test/，這裡（正式版）不記，主畫面圖示才會固定開正式版 */
+function toTest(k, s) { location.replace('test/#k=' + k + '&t=1' + (s ? '&s=' + encodeURIComponent(s) : '')); }
+
 async function boot() {
   const hs = readHash();
-  try { // 沒帶密鑰（從主畫面打開）：照上次的版本；舊的測試連結沒有 &t=1，用存過的密鑰認出來
-    ENV.test = hs.k ? hs.t || localStorage.getItem('ps.key') === JSON.stringify(hs.k) : localStorage.getItem('ps_env') === 'test';
-    if (!hs.k && !localStorage.getItem('pp.key') && localStorage.getItem('ps.key')) ENV.test = true;
-    localStorage.setItem('ps_env', ENV.test ? 'test' : 'prod');
-  } catch (e) { ENV.test = hs.t; }
+  let old = false; try { old = !!hs.k && localStorage.getItem('ps.key') === JSON.stringify(hs.k); localStorage.removeItem('ps_env'); } catch (e) { /* 讀不到就只看 &t=1 */ }
+  if (hs.k && (hs.t || old)) { toTest(hs.k, hs.s); return; } // 舊的測試連結（有的沒有 &t=1，用存過的密鑰認出來）
   if (hs.k) { KEY = hs.k; store.set('key', KEY); } else KEY = store.get('key', '');
   Q.jobs = store.get('queue', []); S.log = store.get('log', []);
   if (!KEY) { askKey('庫存管理', '用店裡的 QR code 打開就能用，不用登入'); return; }
