@@ -27,6 +27,7 @@ function add(el, c) {
 }
 
 const ICONS = {
+  grip: '<path d="M4 8h16M4 12.5h16M4 17h16"/>',
   barcode: '<path d="M3 8V6a3 3 0 0 1 3-3h2M16 3h2a3 3 0 0 1 3 3v2M21 16v2a3 3 0 0 1-3 3h-2M8 21H6a3 3 0 0 1-3-3v-2M7 8v8M10 8v8M13.5 8v8M17 8v8"/>',
   map: '<path d="M4 4v16M20 4v16M4 10h16M4 17h16M7 10V6.5h4V10M13.5 10V5H17v5M7 17v-4h6v4M15 17v-3h3"/>',
   cal: '<path d="M6 5h12a3 3 0 0 1 3 3v9a3 3 0 0 1-3 3H6a3 3 0 0 1-3-3V8a3 3 0 0 1 3-3ZM3 10h18M8 3v4M16 3v4M8 14h3M8 17h6"/>',

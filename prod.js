@@ -98,20 +98,119 @@ views.prod = (function () {
   return v;
 })();
 
-/** 改分類：選了就存，不用填數量。每家店共用同一份商品資料 */
+/** 改分類：選了就存，不用填數量。每家店共用同一份商品資料。標題旁的「編輯」可以新增、排序、刪除分類 */
 function pickCat(p, done) {
-  const s = openSheet({ title: '改分類', sub: p.name, body: [h('div.group', null, S.prod.cats.map(function (c) {
-    return h('button.row', { type: 'button', 'aria-current': c === p.cat ? 'true' : 'false', onclick: function () {
-      s.close('pick'); if (c === p.cat) return;
-      const old = p.cat, local = { p: { barcode: p.barcode, barcode2: p.barcode2, key: p.key, key2: p.key2, more: p.more, name: p.name, cat: p.cat, unit: p.unit }, cat: c, recat: true, entries: [] };
-      applyProd(local); store.set(cur() + '.prod', S.prod); done(c);
-      enqueue({ store: cur(), kind: 'prod', fn: 'apiProductCat', key: p.key, title: p.name, local: local, detail: '分類 ' + old + ' → ' + c, args: [cur(), p.barcode, c] });
-      buzz(14); toast('分類改成 ' + c, { kind: 'ok' });
-    } }, h('div.m', null, h('div.t', null, c)), c === p.cat ? tick(true) : null);
-  })), h('div.hint', { style: 'padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px))' }, '每家店共用，其他店也會一起改')] });
-  // 分類多的時候，打開就停在目前的分類
-  const box = s.el.querySelector('.sbody'), on = s.el.querySelector('[aria-current=true]');
-  if (on) box.scrollTop = on.getBoundingClientRect().top - box.getBoundingClientRect().top - (box.clientHeight - on.offsetHeight) / 2;
+  const can = serverHas(15); // 後台 V2.15 才有分類編輯
+  const wrap = h('div'); let ed = null;
+  const swap = h('button.edbtn', { type: 'button', onclick: function () { if (ed) { ed.save(); ed = null; pick(); } else edit(); } });
+  const s = openSheet({ title: '改分類', sub: p.name, extra: can ? swap : null, body: [wrap], onclose: function () { if (ed) ed.save(); } }), box = s.el.querySelector('.sbody');
+  pick(); if (can) GUIDE.sheet(['catPick'], s);
+  return s;
+
+  function pick() {
+    swap.textContent = '編輯'; swap.setAttribute('aria-label', '編輯分類清單'); s.setTitle('改分類', p.name, can ? swap : null); wrap.textContent = '';
+    add(wrap, [h('div.group', null, S.prod.cats.map(function (c) {
+      return h('button.row', { type: 'button', 'aria-current': c === p.cat ? 'true' : 'false', onclick: function () {
+        s.close('pick'); if (c === p.cat) return;
+        const old = p.cat, local = { p: { barcode: p.barcode, barcode2: p.barcode2, key: p.key, key2: p.key2, more: p.more, name: p.name, cat: p.cat, unit: p.unit }, cat: c, recat: true, entries: [] };
+        applyProd(local); store.set(cur() + '.prod', S.prod); done(c);
+        enqueue({ store: cur(), kind: 'prod', fn: 'apiProductCat', key: p.key, title: p.name, local: local, detail: '分類 ' + old + ' → ' + c, args: [cur(), p.barcode, c] });
+        buzz(14); toast('分類改成 ' + c, { kind: 'ok' });
+      } }, h('div.m', null, h('div.t', null, c)), c === p.cat ? tick(true) : null);
+    })), h('div.hint', { style: 'padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px))' }, '每家店共用，其他店也會一起改')]);
+    // 分類多的時候，打開就停在目前的分類
+    const on = wrap.querySelector('[aria-current=true]');
+    box.scrollTop = on ? on.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - (box.clientHeight - on.offsetHeight) / 2 : 0;
+  }
+  function edit() {
+    swap.textContent = '完成'; swap.setAttribute('aria-label', '完成編輯'); s.setTitle('編輯分類', '按住右邊的三條線，上下拖曳排順序', swap); wrap.textContent = '';
+    ed = catEditor(box); wrap.appendChild(ed.el); box.scrollTop = 0;
+  }
+}
+
+/** 分類清單編輯：新增、刪除馬上存；順序在 save() 時存（按完成或關掉卡片） */
+function catEditor(box) {
+  let base = S.prod.cats.slice(), list = base.slice(), busy = false;
+  const inp = h('input.qin.txt', { type: 'text', placeholder: '新的分類名稱', 'aria-label': '新的分類名稱', autocomplete: 'off', maxlength: '20' });
+  inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); addCat(); } });
+  const g = h('div.group.cats');
+  const el = h('div', null, h('div.btns', { style: 'margin-bottom:14px' }, inp, h('button.btn.fill', { type: 'button', style: 'flex:0 0 88px', onclick: addCat }, '新增')), g,
+    h('div.hint', { style: 'padding-bottom:calc(8px + env(safe-area-inset-bottom, 0px))' }, '每家店共用，試算表的主畫面也照這個順序'));
+  draw();
+  return { el: el, save: save };
+
+  function draw(flash) {
+    g.textContent = '';
+    list.forEach(function (c) {
+      const grip = h('button.grip', { type: 'button', 'aria-label': '移動 ' + c + '，按上下鍵也可以' }, icon('grip'));
+      const r = h('div.row.crow', { class: c === flash ? 'new' : '' }, h('button.minus', { type: 'button', 'aria-label': '刪除分類 ' + c, onclick: function () { delCat(c); } }, h('i')), h('div.m', null, h('div.t', null, c)), grip);
+      grip.addEventListener('pointerdown', function (e) { drag(e, r, grip); });
+      grip.addEventListener('keydown', function (e) {
+        const d = e.key === 'ArrowUp' ? -1 : e.key === 'ArrowDown' ? 1 : 0, i = list.indexOf(c); if (!d || i + d < 0 || i + d >= list.length) return;
+        e.preventDefault(); list.splice(i, 1); list.splice(i + d, 0, c); draw(); g.children[i + d].querySelector('.grip').focus();
+      });
+      g.appendChild(r);
+      if (c === flash) requestAnimationFrame(function () { box.scrollTop = r.offsetTop - box.clientHeight / 2; });
+    });
+  }
+  function drag(e, r, grip) {
+    if (e.button > 0 || busy) return; e.preventDefault();
+    const rows = Array.from(g.children), from = rows.indexOf(r), hh = r.offsetHeight, tops = rows.map(function (x) { return x.offsetTop; }), y0 = e.clientY, s0 = box.scrollTop;
+    let y = y0, to = from, raf = 0, live = true;
+    try { grip.setPointerCapture(e.pointerId); } catch (x) { /* 測試環境 */ }
+    g.classList.add('sorting'); r.classList.add('lift'); buzz(8);
+    const place = function () {
+      const min = tops[0] - tops[from], max = tops[tops.length - 1] - tops[from], dy = Math.max(min - 12, Math.min(max + 12, y - y0 + box.scrollTop - s0)), mid = tops[from] + dy + hh / 2;
+      r.style.transform = 'translate3d(0,' + dy + 'px,0) scale(1.02)';
+      let n = 0; rows.forEach(function (x, i) { if (i !== from && tops[i] + x.offsetHeight / 2 < mid) n++; });
+      if (n !== to) { to = n; buzz(5); rows.forEach(function (x, i) { if (i !== from) x.style.transform = i > from && i <= to ? 'translate3d(0,' + -hh + 'px,0)' : i < from && i >= to ? 'translate3d(0,' + hh + 'px,0)' : ''; }); }
+    };
+    const tickScroll = function () { // 拖到上下邊緣時自動捲動
+      if (!live) return; const b = box.getBoundingClientRect(), up = b.top + 56 - y, dn = y - (Math.min(b.bottom, innerHeight) - 56), v = up > 0 ? -Math.min(14, 2 + up / 5) : dn > 0 ? Math.min(14, 2 + dn / 5) : 0;
+      if (v) { box.scrollTop += v; place(); } raf = requestAnimationFrame(tickScroll);
+    };
+    const move = function (ev) { if (ev.pointerId !== e.pointerId) return; y = ev.clientY; place(); };
+    const end = function (ev) {
+      if (!live || (ev.pointerId !== undefined && ev.pointerId !== e.pointerId)) return; live = false; cancelAnimationFrame(raf);
+      grip.removeEventListener('pointermove', move); grip.removeEventListener('pointerup', end); grip.removeEventListener('pointercancel', end);
+      if (ev.type === 'pointercancel') to = from;
+      r.classList.add('drop'); r.style.transform = 'translate3d(0,' + (tops[to] - tops[from]) + 'px,0)';
+      if (to === from) rows.forEach(function (x) { if (x !== r) x.style.transform = ''; });
+      const c = list.splice(from, 1)[0]; list.splice(to, 0, c);
+      setTimeout(function () { g.classList.remove('sorting'); draw(); }, reduceMotion.matches ? 0 : 200);
+    };
+    grip.addEventListener('pointermove', move); grip.addEventListener('pointerup', end); grip.addEventListener('pointercancel', end);
+    raf = requestAnimationFrame(tickScroll);
+  }
+  function use(cats) { if (S.prod) { S.prod.cats = cats; store.set(cur() + '.prod', S.prod); } }
+  /** 回傳後台的結果；沒存成就提示並回傳 null */
+  async function send(op, value) {
+    if (busy) return null; busy = true;
+    const close = toast('儲存中…', { ms: 60000 }); let r = null;
+    try { r = await api('apiCats', cur(), op, value); } catch (e) { toast(e.code === 'net' ? '要連上網路才能改' : '沒有改：' + e.message, { kind: 'bad' }); }
+    close(); busy = false;
+    if (r && !r.ok) { toast(r.message, { kind: 'bad' }); r = null; }
+    if (r) { base = r.cats.slice(); use(r.cats); }
+    return r;
+  }
+  async function addCat() {
+    const v = inp.value.replace(/\s+/g, ' ').trim(); if (!v) { shake(inp); return; }
+    const before = list.slice(), r = await send('add', v); if (!r) return;
+    const name = r.cats.filter(function (c) { return before.indexOf(c) === -1; })[0] || v;
+    if (list.indexOf(name) === -1) list.splice(list[list.length - 1] === '其他' ? list.length - 1 : list.length, 0, name); // 還沒存的順序保留
+    inp.value = ''; inp.blur(); draw(name); toast('新增了 ' + name, { kind: 'ok' });
+  }
+  async function delCat(c) {
+    if (busy || !await ask('刪除「' + c + '」？', '底下還有商品的分類不能刪。', [{ text: '取消', value: false }, { text: '刪除', red: true, value: true }])) return;
+    const r = await send('del', c); if (!r) return;
+    list = list.filter(function (x) { return x !== c; }); draw(); toast('刪掉了', { kind: 'ok' });
+  }
+  async function save() {
+    if (list.join('\n') === base.join('\n')) return;
+    const prev = base.slice(); use(list.slice());
+    const r = await send('order', list.slice());
+    if (r) toast('順序改好了', { kind: 'ok' }); else use(prev);
+  }
 }
 
 /** 後台回來的商品資料套到手機上：品名、條碼 */

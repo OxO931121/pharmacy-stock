@@ -57,6 +57,9 @@ const GUIDE = (function () {
     prodNew: [
       { el: c('[aria-label="品名"]'), title: '新商品：先打品名', text: '總表裡沒有這個條碼。照包裝上的名稱打，只要建一次。' },
     ],
+    catPick: [
+      { el: c('.edbtn'), title: '沒有想要的分類？', text: '點「編輯」可以新增分類、拖曳調整順序。沒有商品的分類也可以刪掉。' },
+    ],
     prodEdit: [
       { el: c('.area'), title: '改品名', text: '改好按「儲存品名」。每家店和已經記的效期都會一起改。' },
       { el: c('.codes'), title: '這個商品的條碼', text: '主要條碼不能改。後來加的可以刪掉。' },

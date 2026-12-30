@@ -542,6 +542,8 @@ function askKey(title, text) {
   hero([h('h1', null, title), h('p', null, text), sc.el, inp, h('button.btn', { type: 'button', onclick: function () { if (!use(inp.value)) shake(inp); } }, '繼續')]);
   inp.addEventListener('keydown', function (e) { if (e.key === 'Enter' && !use(inp.value)) shake(inp); });
 }
+/** 後台是不是 V2.n 以上（後台比網頁晚更新時，先不顯示它還不會的功能） */
+function serverHas(n) { const m = /^V2\.(\d+)/.exec(S.version || ''); return !!m && Number(m[1]) >= n; }
 function useStart(d) { S.stores = d.stores; S.test = d.test; S.version = d.version; }
 
 async function boot() {
