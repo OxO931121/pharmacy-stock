@@ -181,12 +181,23 @@ function splitLabel(label) {
   return i === -1 ? { name: String(label), unit: '' } : { name: label.slice(0, i), unit: label.slice(i + 3) };
 }
 
-/** 位置圖方塊上用的短名稱：立脂定 Atotin 20mg → 立脂定 20mg；ACT 利克痛 → ACT 利克痛 */
-function shortName(label) {
+/** 位置圖方塊上用的短名稱：立脂定 Atotin 20mg → 立脂定 20mg；高糖優美 Galvusmet 50/850 → 高糖優美 50/850；ACT 利克痛 → ACT 利克痛 */
+const DOSE_UNIT = '(mg|g|mcg|ug|ml|iu|%|㎎|毫克|微克|公克|毫升)';
+function shortName(label) { return shortWith_(label, doseOf_); }
+/** 2026-12-30 以前的縮法：劑量沒寫 mg 這類單位就被漏掉。只用來認出當時自動取的名稱，好補上劑量 */
+function oldShortName(label) { return shortWith_(label, function (t) { return t.filter(function (w) { return /^[\d.\/]+\s*(mg|g|mcg|ug|ml|iu|%|㎎)/i.test(w); })[0] || ''; }); }
+/** 找劑量：先找有單位的（5/40mg、5/10毫克），再找「2 MG」這種分開寫的，最後是沒寫單位的 50/850、184/55/22 */
+function doseOf_(t) {
+  const unit = new RegExp('^[\\d.\\/]+' + DOSE_UNIT, 'i'), only = new RegExp('^' + DOSE_UNIT + '$', 'i');
+  const a = t.filter(function (w) { return unit.test(w); })[0]; if (a) return a;
+  for (let i = 0; i + 1 < t.length; i++) if (/^[\d.\/]+$/.test(t[i]) && only.test(t[i + 1])) return t[i] + t[i + 1];
+  return t.filter(function (w) { return /^\d[\d.]*(\/\d[\d.]*)+$/.test(w); })[0] || '';
+}
+function shortWith_(label, dose) {
   const t = splitLabel(label).name.split(/\s+/).filter(Boolean);
   const cjk = function (w) { return /[\u3400-\u9fff]/.test(w); };
-  const dose = t.slice(1).filter(function (w) { return /^[\d.\/]+\s*(mg|g|mcg|ug|ml|iu|%|㎎)/i.test(w); })[0] || '';
+  const d = dose(t.slice(1));
   let main = t[0] || '';
-  if (!cjk(main)) { const c = t.slice(1).filter(cjk)[0]; if (c) main += ' ' + c; else return t.join(' ').slice(0, 24); }
-  return (main + (dose ? ' ' + dose : '')).slice(0, 40);
+  if (!cjk(main)) { const c = t.slice(1).filter(function (w) { return cjk(w) && w !== d; })[0]; if (c) main += ' ' + c; else return t.join(' ').slice(0, 24); }
+  return (main + (d ? ' ' + d : '')).slice(0, 40);
 }

@@ -6,6 +6,8 @@ const ROW_H = 19, GAP = 22; // 一格多高、層和層之間的距離
 const newId = function () { return 'b_' + Date.now().toString(36) + Math.random().toString(36).slice(2, 7); };
 
 /* ---------- 資料和擺放規則（不碰畫面） ---------- */
+/** 以前自動取的名稱漏了劑量（高糖優美）：認得出來就補上（高糖優美 50/850）；自己改過的名稱不動 */
+function fullName(name, key) { const it = name && key ? itemByKey(key) : null; return it && name === oldShortName(it.label) ? shortName(it.label) : name; }
 const MAP = {
   id: '', cols: 24, rows: 6, layers: 4, blocks: [], dirty: {}, removed: {}, layersDirty: false, loaded: false, saving: false, undo: [], timer: 0, tries: 0,
 
@@ -21,7 +23,7 @@ const MAP = {
   /** 一箱裡的藥（最多 3 種）。名稱和對應品項各用換行分開、順序一樣；key 空白＝自己取的名稱 */
   drugs: function (b) {
     const n = String(b.name || '').split('\n'), k = String(b.key || '').split('\n'), out = [];
-    for (let i = 0; i < Math.max(n.length, k.length); i++) if (n[i] || k[i]) out.push({ name: n[i] || '', key: k[i] || '' });
+    for (let i = 0; i < Math.max(n.length, k.length); i++) if (n[i] || k[i]) out.push({ name: fullName(n[i] || '', k[i]), key: k[i] || '' });
     return out;
   },
   setDrugs: function (b, list) { b.name = list.map(function (d) { return d.name; }).join('\n'); b.key = list.map(function (d) { return d.key; }).join('\n').replace(/^\n+$/, ''); },
@@ -363,6 +365,10 @@ views.map = (function () {
     const b = MAP.get(id); if (!b) return;
     at = at || 0; const now = MAP.drugs(b), more = at > 0 && at >= now.length;
     pickItem({ title: more ? '再放哪個藥？' : '放哪個藥？', sub: more ? '和 ' + MAP.label(b) + ' 同一箱' : '選藥品，或直接打名稱', empty: '打藥名、代號搜尋；不是後庫存的東西也可以直接取名',
+      badge: S.st.map ? function (it) { const l = (it.locs || []).filter(function (x) { return x.name === S.st.map; })[0]; return h('span.v', null, l ? S.st.map + ' ' + fmtNum(l.qty) : qtyText(it.qty)); } : null,
+      unit: function (it, unit) { // 其他庫位的數量、已經放在哪一層
+        const rest = (it.locs || []).filter(function (x) { return x.name !== S.st.map; }).map(function (x) { return x.name + ' ' + fmtNum(x.qty); }), used = MAP.find(it.key).filter(function (x) { return x.id !== id; }).map(function (x) { return x.layer; }).filter(function (x, i, a) { return a.indexOf(x) === i; }).sort();
+        return [[unit].concat(rest).filter(Boolean).join('　'), used.length ? h('div.m-orange', null, '已經放在第 ' + used.join('、') + ' 層') : null]; },
       extra: function (t) { return t ? h('button.btn', { type: 'button', style: 'margin-top:12px', onclick: function () { sheets[sheets.length - 1].close('pick'); set(t.slice(0, 40), ''); } }, '用「' + t.slice(0, 40) + '」當名稱') : null; },
       onpick: function (it) { set(shortName(it.label), it.key); },
       oncancel: function () { draw(); if (!fresh) back(); } });
