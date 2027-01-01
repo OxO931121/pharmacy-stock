@@ -131,7 +131,7 @@ views.map = (function () {
     if (!W) W = scroll.clientWidth; if (!W) return;
     note.textContent = '';
     if (!MAP.blocks.length && !editing) note.appendChild(h('div.empty', { style: 'padding:8px 10px 18px' }, MAP.err && !MAP.loaded ? '位置圖載入失敗：' + MAP.err : MAP.loaded ? '還沒有方塊。按「編輯位置」，把方塊拖到層架上' : '位置圖載入中…'));
-    map.classList.toggle('editing', editing); map.style.width = W * zoom + 'px'; map.style.height = top(MAP.layers) + layerH() + 26 + 'px';
+    map.classList.toggle('editing', editing); map.style.width = W * zoom + 'px'; map.style.height = top(MAP.layers) + layerH() + (editing ? 54 : 26) + 'px';
     const L = map.querySelectorAll('.layer');
     for (let i = 0; i < Math.max(MAP.layers, L.length); i++) {
       let l = L[i];
@@ -218,7 +218,7 @@ views.map = (function () {
   function paint(el, b) {
     const list = MAP.drugs(b), inn = el.firstChild, wpx = b.w * cw() - 9, hpx = b.h * ch() - 5, many = list.length > 1, fit = many ? rowsFit(list, b.w, b.h) : null;
     inn.style.setProperty('--h', HUES[b.color % HUES.length]); el.style.setProperty('--d', '-' + (b.id.charCodeAt(b.id.length - 1) % 7) * 40 + 'ms');
-    inn.textContent = ''; inn.classList.toggle('rows', !!fit); el.classList.toggle('sm', wpx < 56 || hpx < 44);
+    inn.textContent = ''; inn.classList.toggle('rows', !!fit); el.classList.toggle('sm', wpx < 56 || hpx < 44); el.classList.toggle('edge', b.x + b.w >= MAP.cols);
     el.classList.toggle('zero', list.length > 0 && list.every(function (d) { return isZero(locOf(d.key)); }));
     el.setAttribute('aria-label', MAP.label(b) + '，第 ' + b.layer + ' 層' + list.map(function (d) { const loc = locOf(d.key); return loc ? '，' + (many ? d.name + ' ' : S.st.map + ' ') + fmtNum(loc.qty) : ''; }).join(''));
     if (fit) {
@@ -343,11 +343,11 @@ views.map = (function () {
       redo();
     }, function (ev, cancel) {
       drag = null; hideGhost(); el.classList.remove('lift'); void el.offsetWidth;
-      if (!moved) { if (cancel) return; if (sel === id) blockSheet(id); else { sel = id; buzz(6); draw(); } return; }
+      if (!moved) { if (cancel) return; if (sel === id) blockSheet(id); else { sel = id; buzz(6); draw(); showPill(b); } return; }
       if (!cancel && p && (p.x !== b.x || p.y !== b.y || p.layer !== b.layer)) {
         MAP.snap(); const from = b.layer; b.layer = p.layer; b.x = p.x; b.y = p.y; MAP.touch(b); MAP.settle(from); MAP.settle(b.layer); MAP.changed(); buzz(10);
       } else if (!p && !cancel) { toast('這裡放不下', { kind: 'bad' }); }
-      sel = id; draw();
+      sel = id; draw(); showPill(b);
     });
   }
   function startSize(e, id, el) {
@@ -368,7 +368,7 @@ views.map = (function () {
       drag = null; el.classList.remove('sizing'); void el.offsetWidth;
       if (cancel) { b.w = w0; b.h = h0; changed = false; }
       if (changed && (b.w !== w0 || b.h !== h0)) { MAP.undo.push(before); MAP.touch(b); MAP.settle(b.layer); MAP.changed(); }
-      draw();
+      draw(); showPill(b);
     });
   }
   /** 下面的方塊樣本：拖上去或點一下 */
@@ -514,6 +514,11 @@ views.map = (function () {
     if (on) GUIDE.visit('edit'); else if (MAP.pending()) MAP.later(0);
   }
 
+  /** 「編輯內容」被底部工具列蓋住時，往上捲到看得到 */
+  function showPill(b) {
+    const y = map.getBoundingClientRect().top + top(b.layer) + (MAP.rows - b.y) * ch() + 5 + 36 + 10, over = y - (v.el.getBoundingClientRect().bottom - tray.offsetHeight);
+    if (over > 0) v.el.scrollBy({ top: over, behavior: 'smooth' });
+  }
   /** 把某個方塊捲到看得到的地方 */
   function scrollTo(b) {
     const r = map.getBoundingClientRect(), o = v.el.getBoundingClientRect(), low = editing ? tray.offsetHeight : 90, y = r.top - o.top + top(b.layer) + (MAP.rows - b.y - b.h / 2) * ch(), x = (b.x + b.w / 2) * cw();

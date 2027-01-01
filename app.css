@@ -163,7 +163,7 @@ button.row:active { background: var(--fill); transition: background 0s; }
 
 /* ---------- 位置圖 ---------- */
 .mapScroll { overflow-x: auto; overflow-y: hidden; border-radius: 16px; background: var(--card); overscroll-behavior-x: contain; }
-.map { position: relative; touch-action: pan-x pan-y; }
+.map { position: relative; isolation: isolate; /* 方塊的 z-index 只在位置圖裡比，不會蓋到底部工具列 */ touch-action: pan-x pan-y; }
 .layer { position: absolute; left: 0; right: 0; transition: top .5s var(--ios), opacity .3s; }
 .layer .bg { position: absolute; inset: 0; background-image: linear-gradient(to right, var(--line) .5px, transparent .5px), linear-gradient(to top, var(--line) .5px, transparent .5px); background-position: 0 100%; opacity: 0; transition: opacity .3s; }
 .editing .layer .bg { opacity: .8; }
@@ -183,7 +183,7 @@ button.row:active { background: var(--fill); transition: background 0s; }
 .editing .blk:not(.lift):not(.sizing):not(.sel) .in { animation: jig .28s ease-in-out infinite alternate; animation-delay: var(--d); } @keyframes jig { from { transform: rotate(-.45deg); } to { transform: rotate(.45deg); } }
 .blk .hd2 { --in: 24px; position: absolute; right: -22px; top: -22px; width: calc(22px + var(--in)); height: calc(22px + var(--in)); display: none; touch-action: none; cursor: nesw-resize; z-index: 3; } .blk.sm .hd2 { --in: 12px; } .editing .blk.sel .hd2 { display: block; } .editing .blk.sel { z-index: 2; }
 .blk .hd2::after { content: ""; position: absolute; left: calc(var(--in) - 10px); top: 12px; width: 16px; height: 16px; border-radius: 50%; background: var(--blue); border: 2.5px solid #fff; box-shadow: 0 1px 5px rgba(0, 0, 0, .35); }
-.editing .blk.sel { z-index: 7; } .editing .blk.sel .in { box-shadow: 0 0 0 2.5px var(--blue); }
+.editing .blk.sel { z-index: 7; } .editing .blk.sel .in { box-shadow: 0 0 0 1.5px var(--blue), inset 0 0 0 1px var(--blue); } .blk.edge .hd2::after { transform: translateX(-12px); } /* 靠右的方塊：藍點往內移，不會被切掉 */
 .find .blk { opacity: .22; } .find .blk.match { opacity: 1; z-index: 4; } .blk.beat .in { animation: beat .7s var(--ios) 3; } @keyframes beat { 40% { transform: scale(1.12); box-shadow: 0 0 0 4px var(--yellow); } }
 .ghost { position: absolute; left: 0; top: 0; border-radius: 8px; border: 2px dashed var(--blue); background: color-mix(in srgb, var(--blue) 14%, transparent); transition: transform .22s var(--ios), opacity .2s, width .2s, height .2s; opacity: 0; pointer-events: none; } .ghost.on { opacity: 1; } .ghost.no { border-color: var(--red); background: color-mix(in srgb, var(--red) 14%, transparent); }
 .tray { position: absolute; left: 0; right: 0; bottom: 0; z-index: 6; padding: 10px 14px calc(10px + var(--safeB)); background: var(--bar); -webkit-backdrop-filter: saturate(180%) blur(24px); backdrop-filter: saturate(180%) blur(24px); border-top: .5px solid var(--line); transform: translateY(110%); transition: transform .5s var(--ios); }
