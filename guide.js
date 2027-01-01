@@ -13,6 +13,7 @@ const GUIDE = (function () {
     count: [
       { el: q('#v-count .cam'), title: '掃條碼就能盤點', text: '點一下打開鏡頭，對準藥盒上的條碼，會自動帶出是哪個藥。盤完一個，鏡頭會繼續等下一個。' },
       { el: q('#v-count .search'), title: '沒有條碼就打字', text: '藥名、英文名、代號、健保碼，打一部分就找得到。' },
+      { el: q('#v-count .pages'), title: '移動櫃也在「藥品」裡', text: '按「移動櫃」看每個藥放在第幾層。下次點「藥品」，會回到你上次看的那一頁。' },
       { el: q('#v-count .status'), title: '不用等它存檔', text: '按下送出就可以盤下一個，背景會自己存。沒網路時會先留在手機，連上再送。' },
       { el: q('#v-count .storeBtn'), title: '換分店', text: '會記住你選的店，下次打開直接進來。' },
     ],
@@ -52,8 +53,23 @@ const GUIDE = (function () {
     prod: [
       { el: q('#v-prod .cam'), title: '掃商品看效期', text: '掃條碼就會列出這個商品在架上的每個效期。包裝上的二維條碼如果有效期，會自動帶入。' },
       { el: q('#v-prod .search'), title: '也可以打品名', text: '找不到時，按下面的「到商品總表找」。總表也沒有的，直接掃條碼就能新增。' },
+      { el: q('#v-prod .pages'), title: '櫃位也在「商品」裡', text: '按「櫃位」看店裡的平面圖，找商品放在哪裡。' },
       { el: q('#v-prod .near'), title: '快到期的先看這裡', text: '3 個月內要到期的會列出來，點一下就能改數量。' },
     ],
+    shelf: [
+      { el: q('#v-shelf .planBox'), title: '店裡的平面圖', text: '從店裡往外看，大門在上面。點櫃位可以看每一層放什麼。', },
+      { el: q('#v-shelf .search'), title: '找商品放在哪裡', text: '打品名，平面圖會把那個櫃位亮起來。' },
+      { el: q('#v-shelf .seg'), title: '收快到期的商品', text: '「快到期」會照櫃位排好，走一圈就能收完。' },
+    ],
+    cab: [
+      { el: c('.lay .link'), title: '到櫃位前面，一直掃就好', text: '按「掃描放入」，把這一層的商品一個一個掃過去，掃到就記好位置。' },
+      { el: c('.stepper'), title: '先調好有幾層', text: '第 1 層是最上面。層數跟實際不一樣，在這裡加減。', of: '.group' },
+    ],
+    into: [
+      { el: c('.stepper'), title: '掃完一層換下一層', text: '不用關掉，按「+」就會改放到下一層。', of: '.group' },
+      { el: c('.cam'), title: '掃到就放好', text: '不用按別的。原本放在別的地方的商品，可以按「搬過來」。' },
+    ],
+    prodPos: [{ el: c('.poschip'), title: '商品放在哪個櫃位', text: 'H-3 就是 H 櫃位第 3 層。點一下可以改，也可以記好幾個位置。' }],
     prodNew: [
       { el: c('[aria-label="品名"]'), title: '新商品：先打品名', text: '總表裡沒有這個條碼。照包裝上的名稱打，只要建一次。' },
     ],
@@ -129,6 +145,7 @@ const GUIDE = (function () {
     if (S.st.hasDrugs) f.push(['barcode', '掃一下就盤點', '鏡頭自動認條碼，填數量、送出，馬上換下一個。']);
     if (S.st.map) f.push(['map', S.st.map + '位置圖', '看得到每個藥放在第幾層，點方塊就能改數量。']);
     if (S.st.hasProducts) f.push(['cal', '商品效期', '每個商品的效期和數量，快到期的會列出來。']);
+    if (S.st.shelf) f.push(['shelf', '商品櫃位', '店裡的平面圖，看得到每個商品放在哪個櫃位第幾層。']);
     const s = openSheet({ title: '歡迎使用庫存管理', sub: '不用登入，打開就能用', onclose: function () { mark('welcome'); if (go2) setTimeout(function () { visit(S.view); }, 420); else Object.keys(TOURS).forEach(mark); },
       body: h('div.welcome', null, f.map(function (x, i) { return feat(x[0], x[1], x[2], i); }), h('div.btns', { style: 'margin:16px 0 calc(6px + env(safe-area-inset-bottom, 0px))' }, h('button.btn', { type: 'button', onclick: function () { s.close(); } }, '直接開始'), h('button.btn.fill', { type: 'button', onclick: function () { go2 = true; s.close(); } }, '帶我看一次'))) });
   }

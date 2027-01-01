@@ -110,7 +110,7 @@ views.map = (function () {
       h('div.line', null, tipLbl = h('span.lbl', null, ''), undoBtn, h('button.btn.small.fill', { type: 'button', onclick: function () { setEdit(false); } }, '完成')),
       h('div.line', null, chip('小', 3, 2), chip('中', 5, 3), chip('大', 8, 4)),
       h('div.line', null, h('span.lbl', null, '層數'), h('div.stepper', null, lessBtn, layN, plusBtn))));
-    v.el = h('section.view', { id: 'v-map' }, h('div.wrap', null, header(S.st.map + '位置圖'), sb.el, h('div.mapBar', null, zoomBtn, editBtn), note, scroll));
+    v.el = h('section.view', { id: 'v-map' }, h('div.wrap', null, header(S.st.map + '位置圖', 'map'), sb.el, h('div.mapBar', null, zoomBtn, editBtn), note, scroll));
     tray.inert = true;
     setTimeout(function () { if (v.el && v.el.parentNode && !v.el.parentNode.contains(tray)) v.el.parentNode.appendChild(tray); }, 0);
     if (ro) ro.disconnect();
@@ -509,7 +509,7 @@ views.map = (function () {
     if (on === editing) return;
     if (on && !MAP.loaded) { toast('位置圖還在載入'); return; }
     editing = on; sel = ''; if (on) { sb.set(''); map.classList.remove('find'); MAP.undo = []; }
-    tray.classList.toggle('on', on); tray.setAttribute('aria-hidden', on ? 'false' : 'true'); tray.inert = !on; document.querySelector('.tabbar').classList.toggle('away', on);
+    tray.classList.toggle('on', on); tray.setAttribute('aria-hidden', on ? 'false' : 'true'); tray.inert = !on; document.querySelector('.tabbar').classList.toggle('away', on); const sw = v.el.querySelector('.pages'); if (sw) sw.inert = on;
     v.el.style.paddingBottom = on ? '230px' : ''; buzz(); draw();
     if (on) GUIDE.visit('edit'); else if (MAP.pending()) MAP.later(0);
   }

@@ -41,7 +41,7 @@ views.prod = (function () {
     scanner = createScanner({ label: '掃商品條碼', onfound: function (c) { sb.set(''); v.lookup(c); } });
     sb = searchBox('品名或條碼', function () { master = null; v.render(); }, function (t) { if (t) v.lookup(t); });
     list = h('div'); v.scanner = scanner;
-    v.el = h('section.view', { id: 'v-prod' }, h('div.wrap', null, header('商品效期'), scanner.el, h('div.camAlt', null, h('button.link', { type: 'button', onclick: async function () { const c = await photoCode(); if (c) v.lookup(c); } }, '鏡頭不能用？拍照辨識')), sb.el, list));
+    v.el = h('section.view', { id: 'v-prod' }, h('div.wrap', null, header('商品效期', 'prod'), scanner.el, h('div.camAlt', null, h('button.link', { type: 'button', onclick: async function () { const c = await photoCode(); if (c) v.lookup(c); } }, '鏡頭不能用？拍照辨識')), sb.el, list));
     return v.el;
   };
   function zxingDataMatrix() { zxRead.dm = true; } // 商品的二維條碼可能帶效期
@@ -67,13 +67,13 @@ views.prod = (function () {
     if (mine.length) { list.appendChild(h('div.hd', null, '最近盤點')); list.appendChild(h('div.group', null, mine.slice(0, near ? 3 : 8).map(function (l) { return logRow(l, l.id === newId); }))); }
     if (soon.length) {
       list.appendChild(h('div.hd', null, h('span', null, '3 個月內到期'), h('span', null, soon.length + ' 筆')));
-      list.appendChild(h('div.group.near', null, soon.slice(0, near ? 999 : 6).map(function (x) { return h('button.row', { type: 'button', onclick: function () { const p = prodByKey(x.l.key); if (p) openProduct(p); } }, h('div.m', null, h('div.t', null, x.l.name), h('div.s', { class: expClass(x.m) }, x.l.exp + '　' + monthsText(x.m))), h('span.v.big', null, x.l.qty), chev()); })));
+      list.appendChild(h('div.group.near', null, soon.slice(0, near ? 999 : 6).map(function (x) { return h('button.row', { type: 'button', onclick: function () { const p = prodByKey(x.l.key); if (p) openProduct(p); } }, h('div.m', null, h('div.t', null, x.l.name), h('div.s', { class: expClass(x.m) }, x.l.exp + '　' + monthsText(x.m))), placePill(x.l.key), h('span.v.big', null, x.l.qty), chev()); })));
       if (soon.length > 6) list.appendChild(h('button.btn', { type: 'button', style: 'margin-top:12px', onclick: function () { near = !near; v.render(); } }, near ? '收起來' : '全部列出來'));
     } else if (!mine.length) list.appendChild(h('div.empty', null, '3 個月內沒有要到期的商品。掃條碼或打品名開始盤點'));
   };
   function row(p) {
     const lots = lotsOf(p.key), m = lots.length ? monthsLeft(lots[0].exp) : null;
-    return h('button.row', { type: 'button', onclick: function () { if (document.activeElement) document.activeElement.blur(); openProduct(p); } }, h('div.m', null, h('div.t', null, p.name), h('div.s', { class: expClass(m) }, lots.length ? '最近 ' + lots[0].exp + (m === null ? '' : '　' + monthsText(m)) : p.cat ? '沒有在架的效期' : '還沒管效期')), h('span.v', null, lots.length ? lots.length + ' 個效期' : ''), chev());
+    return h('button.row', { type: 'button', onclick: function () { if (document.activeElement) document.activeElement.blur(); openProduct(p); } }, h('div.m', null, h('div.t', null, p.name), h('div.s', { class: expClass(m) }, lots.length ? '最近 ' + lots[0].exp + (m === null ? '' : '　' + monthsText(m)) : p.cat ? '沒有在架的效期' : '還沒管效期')), h('span.v', null, lots.length ? lots.length + ' 個效期' : ''), placePill(p.key), chev());
   }
   async function findMaster(t) {
     const me = ++seq, close = toast('到商品總表找…', { ms: 60000 });
@@ -300,12 +300,13 @@ function openProduct(p, opt) {
   }
   addNew(opt.exp);
   const catBtn = !p.isNew && p.cat && cats.length ? h('button.catchip', { type: 'button', 'aria-label': '改分類，現在是' + p.cat, onclick: function () { pickCat(p, function (c) { p.cat = c; catBtn.firstChild.textContent = c; catBtn.setAttribute('aria-label', '改分類，現在是' + c); }); } }, h('span', null, p.cat), icon('down')) : null;
-  const info = function () { return [catBtn, h('span', null, [catBtn ? '' : p.cat, codeText(p), p.unit].filter(Boolean).join('　'))]; };
+  const posBtn = placeChip(p);
+  const info = function () { return [catBtn, posBtn, h('span', null, [catBtn ? '' : p.cat, codeText(p), p.unit].filter(Boolean).join('　'))]; };
   const pen = p.isNew ? null : h('button.pen', { type: 'button', 'aria-label': '編輯商品：改品名、加條碼', onclick: function () { if (document.activeElement) document.activeElement.blur(); editProduct(p, function () { s.setTitle(p.name, info(), pen); }); } }, icon('edit'));
-  const s = openSheet({ title: p.isNew ? '新商品' : p.name, extra: pen, sub: info(), keys: true, onclose: function () { if (opt.onclose) opt.onclose(); }, foot: pad.el,
+  const s = openSheet({ title: p.isNew ? '新商品' : p.name, extra: pen, sub: info(), keys: true, onclose: function (why) { if (opt.onclose) opt.onclose(why); }, foot: pad.el,
     body: [p.isNew ? h('div', { style: 'margin-bottom:10px' }, nameIn) : null, catSel ? h('div', { style: 'margin-bottom:10px' }, catSel) : null, rows.length ? h('div.group.lots', null, rows) : null,
       h('div.hd.newhd', null, h('span', null, '新的效期'), h('span', { style: 'display:flex;gap:16px' }, h('button.link', { type: 'button', style: 'padding:0;min-height:0', onclick: function () { const n = news[news.length - 1]; n.e.value = '無效期'; n.e.dispatchEvent(new Event('input')); n.q.focus(); } }, '沒有效期'), h('button.link', { type: 'button', style: 'padding:0;min-height:0', onclick: function () { addNew('', true); } }, '再加一個'))), newBox, err] });
-  GUIDE.sheet(['prodNew', 'prodLots', 'prodItem'], s);
+  GUIDE.sheet(['prodNew', 'prodLots', 'prodItem', 'prodPos'], s);
   setTimeout(function () { if (s.closed) return; if (p.isNew) nameIn.focus({ preventScroll: true }); else (opt.exp ? news[0].q : fields()[0]).focus({ preventScroll: true }); }, 80);
 
   function fail(el, t) { if (el) { el.classList.add('bad'); shake(el); el.focus(); } err.textContent = t; }
