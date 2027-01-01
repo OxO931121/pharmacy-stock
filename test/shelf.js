@@ -71,6 +71,8 @@ const placeShort = function (key) { const l = SHELF.at(key); return l.length ? l
 const placePill = function (key) { const t = S.st && S.st.shelf ? placeShort(key) : ''; return t ? h('span.pill.pos', null, t) : null; };
 /** 櫃位上的商品 → 商品資料。不在這家店清單裡的（只掃過位置、還沒盤過效期），先用記下來的品名 */
 function shelfProd(x) { return prodByKey(x.key) || { barcode: x.code, barcode2: '', key: x.key, key2: '', name: x.name || x.code, cat: '', unit: '' }; }
+/** 架上有沒有貨。沒庫存的不畫在層架上，位置還留著，補貨後回到原位。商品還沒載入時先當作有 */
+function inStock(x) { return !S.prod || lotsOf(shelfProd(x).key).length > 0; }
 /** 3 個月內到期（含已過期）的效期，快的在前面 */
 function soonLots() { return S.prod ? S.prod.lots.filter(function (l) { return Number(l.qty) > 0; }).map(function (l) { return { l: l, m: monthsLeft(l.exp) }; }).filter(function (x) { return x.m !== null && x.m <= 3; }).sort(function (a, b) { return a.l.exp < b.l.exp ? -1 : 1; }) : []; }
 
@@ -124,7 +126,7 @@ views.shelf = (function () {
     // 還沒盤過效期、只記過位置的商品也要找得到
     if (t) { const k = norm(t); SHELF.items.forEach(function (x) { if (!hit.some(function (p) { return p.key === x.key; }) && !prodByKey(x.key) && norm(x.name).indexOf(k) >= 0) { hit.push(shelfProd(x)); on[x.cab] = 1; } }); }
     soon.forEach(function (x) { const seen = {}; SHELF.at(x.l.key).forEach(function (a) { if (!seen[a.cab]) { seen[a.cab] = 1; near[a.cab] = (near[a.cab] || 0) + 1; } }); });
-    const num = {}; SHELF.items.forEach(function (x) { num[x.cab] = (num[x.cab] || 0) + 1; });
+    const num = {}; SHELF.items.filter(inStock).forEach(function (x) { num[x.cab] = (num[x.cab] || 0) + 1; });
     body.appendChild(h('div.planBox', null, shelfPlan({ tap: function (id) { if (document.activeElement) document.activeElement.blur(); openCab(id, t ? hit.map(function (p) { return p.key; }) : null); }, sub: function (id) { return num[id] || ''; }, badge: function (id) { return t ? 0 : near[id] || 0; }, cls: function (id) { return t ? on[id] ? 'hit' : 'off' : num[id] ? '' : 'none'; } })));
     if (t) {
       if (!S.prod) body.appendChild(h('div.empty', null, '商品載入中…'));
@@ -132,7 +134,7 @@ views.shelf = (function () {
       else { body.appendChild(h('div.hd', null, hit.length + ' 個商品')); body.appendChild(h('div.group', null, hit.map(prodRow))); }
       return;
     }
-    body.appendChild(h('div.hint', null, '小字＝商品數，紅色數字＝3 個月內到期。第 1 層是最上面。'));
+    body.appendChild(h('div.hint', null, '小字＝有庫存的商品數，紅色數字＝3 個月內到期。第 1 層是最上面。'));
     const un = unplaced(); body.appendChild(h('div.group', { style: 'margin-top:12px' }, h('button.row', { type: 'button', onclick: unplacedSheet }, h('div.m', null, h('div.t', null, '還沒設櫃位的商品'), h('div.s', null, '架上有貨，但還不知道放在哪裡')), h('span.v', null, S.prod ? un.length : '…'), chev())));
   }
   function drawSoon(soon) {
@@ -250,37 +252,39 @@ function openCab(id, hits) {
   const today = nowText().slice(0, 10);
   let dg = null;
   const dropped = function (x, layer, i) {
-    const old = SHELF.inCab(id, x.layer), was = old.findIndex(function (y) { return y.key === x.key; }), same = layer === x.layer;
-    if (s.closed || !layer || was < 0 || (same && i === was)) { draw(); return; } // 沒有換位置，或拖的時候別人已經拿掉
+    const me = function (y) { return y.key === x.key; }, old = SHELF.inCab(id, x.layer), was = old.findIndex(me), same = layer === x.layer;
+    if (s.closed || !layer || was < 0 || (same && i === old.filter(inStock).findIndex(me))) { draw(); return; } // 沒有換位置，或拖的時候別人已經拿掉
     if (!same && SHELF.inCab(id, layer).some(function (y) { return y.key === x.key; })) { draw(); toast(layerText(id, layer) + ' 已經有這個商品', { kind: 'bad' }); return; }
-    const from = x.layer; SHELF.move(x, layer, i); buzz(10); draw();
+    // i 是畫面上的第幾個；中間可能有沒庫存、沒畫出來的，換成實際的第幾個
+    const rest = SHELF.inCab(id, layer).filter(function (y) { return !me(y); }), vis = rest.filter(inStock), at = i < vis.length ? rest.indexOf(vis[i]) : vis.length ? rest.indexOf(vis[vis.length - 1]) + 1 : rest.length;
+    const from = x.layer; SHELF.move(x, layer, at); buzz(10); draw();
     if (!same) toast('搬到 ' + layerText(id, layer), { action: '復原', onaction: function () { SHELF.move(Object.assign({}, x, { layer: layer }), from, was); draw(); } });
   };
   const draw = function (fresh) {
-    if (s.closed || dg && dg.live()) return; const all = SHELF.inCab(id), n = SHELF.count(id), box = s.el.querySelector('.sbody'), y = box.scrollTop; let done = 0, near = 0;
+    if (s.closed || dg && dg.live()) return; const all = SHELF.inCab(id), shown = all.filter(inStock), gone = all.length - shown.length, n = SHELF.count(id), box = s.el.querySelector('.sbody'), y = box.scrollTop; let done = 0, near = 0;
     const groups = [], rack = h('div.rack'), left = {}; wrap.querySelectorAll('.goods').forEach(function (g) { left[g.dataset.l] = g.scrollLeft; }); wrap.textContent = '';
     for (let i = 1; i <= n; i++) (function (layer) {
-      const l = SHELF.inCab(id, layer);
+      const full = SHELF.inCab(id, layer), l = edit ? full : full.filter(inStock);
       if (!edit) {
         rack.appendChild(h('div.lay', null, h('div.lh', null, h('b', null, layerText(id, layer) + (layer === 1 ? '（最上面）' : '')), l.length ? h('span', null, l.length + ' 個商品') : null, h('button.link', { type: 'button', 'aria-label': '掃描放入' + layerText(id, layer), onclick: function () { scanInto(id, layer, draw); } }, '掃描放入')),
-          h('div.goods', { 'data-l': layer }, l.length ? l.map(function (x) { const g = packView(x, l, today, hits && hits.indexOf(x.key) >= 0, function (p) { if (dg && dg.busy()) return; openProduct(p, { onclose: function () { setTimeout(draw, 0); } }); }); if (g.ok) done++; if (g.near) near++; return g.el; }) : h('div.nil', null, '還沒放商品')), h('div.plank')));
+          h('div.goods', { 'data-l': layer }, l.length ? l.map(function (x) { const g = packView(x, l, today, hits && hits.indexOf(x.key) >= 0, function (p) { if (dg && dg.busy()) return; openProduct(p, { onclose: function () { setTimeout(draw, 0); } }); }); if (g.ok) done++; if (g.near) near++; return g.el; }) : h('div.nil', null, full.length ? '目前沒有庫存' : '還沒放商品')), h('div.plank')));
         return;
       }
       groups.push(h('div.hd.lay', null, h('b', null, layerText(id, layer) + (layer === 1 ? '（最上面）' : ''))));
       groups.push(h('div.group', null, l.length ? l.map(function (x) {
         const p = shelfProd(x), g = packView(x, l, today); if (g.ok) done++; if (g.near) near++;
-        return h('div.row.crow.pl', null, h('button.minus', { type: 'button', 'aria-label': '從這層拿掉 ' + p.name, onclick: function () { SHELF.do([SHELF.del(x)]); draw(); toast('拿掉了 ' + p.name, { action: '復原', onaction: function () { SHELF.do([{ op: 'put', code: x.code, name: x.name, cab: x.cab, layer: x.layer }]); draw(); } }); } }, h('i')), h('button.m', { type: 'button', 'aria-label': '搬動 ' + p.name, onclick: function () { placeSheet(p, { from: x, done: draw }); } }, h('div.t', null, p.name), h('div.s', null, '點這裡搬到別的位置')), chev());
+        return h('div.row.crow.pl', null, h('button.minus', { type: 'button', 'aria-label': '從這層拿掉 ' + p.name, onclick: function () { SHELF.do([SHELF.del(x)]); draw(); toast('拿掉了 ' + p.name, { action: '復原', onaction: function () { SHELF.do([{ op: 'put', code: x.code, name: x.name, cab: x.cab, layer: x.layer }]); draw(); } }); } }, h('i')), h('button.m', { type: 'button', 'aria-label': '搬動 ' + p.name, onclick: function () { placeSheet(p, { from: x, done: draw }); } }, h('div.t', null, p.name), h('div.s', null, inStock(x) ? '點這裡搬到別的位置' : '沒有庫存，層架上不顯示')), chev());
       }) : h('div.row.nil', null, '還沒放商品')));
     })(i);
     dg = edit ? null : dragPacks(rack, box, dropped);
-    add(wrap, edit ? groups : [rack, all.length ? h('div.hint.rackHint', null, '按住商品可以拖到別的位置或別層。盒子上的數字是架上數量，左右滑看整層。紅點：過期或不到 1 個月；橘點：3 個月內到期。') : null]);
+    add(wrap, edit ? groups : [rack, gone ? h('div.group', { style: 'margin-top:12px' }, h('button.row', { type: 'button', onclick: function () { edit = true; buzz(6); draw(); } }, h('div.m', null, h('div.t', null, '沒有庫存，先不顯示'), h('div.s', null, '位置還留著，補貨後會回到原位')), h('span.v', null, gone), chev())) : null, shown.length ? h('div.hint.rackHint', null, '按住商品可以拖到別的位置或別層。盒子上的數字是架上數量，左右滑看整層。紅點：過期或不到 1 個月；橘點：3 個月內到期。') : null]);
     rack.querySelectorAll('.goods').forEach(function (g) { g.scrollLeft = left[g.dataset.l] || 0; });
     const used = all.reduce(function (t, x) { return Math.max(t, x.layer); }, 1);
     const set = function (d) { const k = n + d; if (k < 1 || k > SHELF.max) return; if (k < used) { toast(layerText(id, n) + ' 還有商品，先搬走才能減', { kind: 'bad' }); return; } SHELF.do([{ op: 'layers', cab: id, n: k }]); buzz(6); draw(); };
     if (isDraw(id)) wrap.appendChild(h('div', { style: 'height:calc(14px + env(safe-area-inset-bottom, 0px))' })); // 抽屜的層數是固定的，不給改
     else wrap.appendChild(h('div.group', { style: 'margin:20px 0 calc(10px + env(safe-area-inset-bottom, 0px))' }, h('div.qrow', null, h('div.m', null, h('div.t', null, '這個櫃位有幾層')), h('div.stepper', null, h('button', { type: 'button', 'aria-label': '少一層', onclick: function () { set(-1); } }, '−'), h('span', null, n), h('button', { type: 'button', 'aria-label': '多一層', onclick: function () { set(1); } }, '+')))));
     swap.textContent = edit ? '完成' : '編輯'; swap.classList.toggle('hidden', !all.length && !edit);
-    s.setTitle(id + ' 櫃位', all.length ? [all.length + ' 個商品', near ? '　' : null, near ? h('span.m-orange', null, near + ' 個快到期') : null, done ? '　今天盤了 ' + done + ' 個' : ''] : '到櫃位前面，按「掃描放入」一個一個掃', swap);
+    const cnt = edit ? all.length : shown.length; s.setTitle(id + ' 櫃位', all.length ? [cnt + ' 個商品', near ? '　' : null, near ? h('span.m-orange', null, near + ' 個快到期') : null, done ? '　今天盤了 ' + done + ' 個' : ''] : '到櫃位前面，按「掃描放入」一個一個掃', swap);
     box.scrollTop = y; if (!fresh && hits) { const r = wrap.querySelector('.pack.hit'); if (r) { const g = r.parentNode; g.scrollLeft = r.offsetLeft - (g.clientWidth - r.offsetWidth) / 2; box.scrollTop = r.getBoundingClientRect().top - box.getBoundingClientRect().top + box.scrollTop - 90; } hits = null; }
   };
   SHELF.onchange = draw; draw(); GUIDE.sheet(['cab'], s);
@@ -317,12 +321,12 @@ function placeChip(p) {
 
 /* ---------- 掃描放入：一直掃，掃到就放好 ---------- */
 function scanInto(cab, layer, redraw) {
-  let n = 0, busy = false; const list = h('div.group'), cnt = h('div.hd'), res = h('div'), num = h('span');
+  let n = 0, busy = false; const no = {}; const list = h('div.group'), cnt = h('div.hd'), res = h('div'), num = h('span');
   const sc = createScanner({ label: '開始掃', onfound: found });
   const sb = searchBox('或打品名、條碼', function (t) { drawFind(t); }, function (t) { if (isBarcodeLike(t)) { sb.set(''); drawFind(''); found(t); } });
   const step = function (d) { const k = layer + d; if (k < 1 || k > SHELF.count(cab)) return; layer = k; buzz(6); head(); };
   const s = openSheet({ title: '', body: [h('div.group', { style: 'margin-bottom:12px' }, h('div.qrow', null, h('div.m', null, h('div.t', null, '放到第幾層')), h('div.stepper', null, h('button', { type: 'button', 'aria-label': '上一層', onclick: function () { step(-1); } }, '−'), num, h('button', { type: 'button', 'aria-label': '下一層', onclick: function () { step(1); } }, '+')))), sc.el, sb.el, res, cnt, list],
-    onclose: function () { sc.stop(); redraw(); if (n) toast('放好 ' + n + ' 個', { kind: 'ok' }); } });
+    onclose: function () { sc.stop(); redraw(); const k = Object.keys(no).length; if (n) toast('放好 ' + n + ' 個' + (k ? '，其中 ' + k + ' 個沒有庫存，層架上先不顯示' : ''), { kind: 'ok' }); } });
   const head = function () { s.setTitle(placeText({ cab: cab, layer: layer }), '一直掃就好，掃到就放進這一層'); num.textContent = layer; cnt.textContent = n ? '這次放入 ' + n + ' 個' : ''; };
   head(); GUIDE.sheet(['into'], s);
   function drawFind(t) {
@@ -332,10 +336,10 @@ function scanInto(cab, layer, redraw) {
   function place(p) {
     const at = SHELF.at(p.key), here = at.filter(function (x) { return x.cab === cab && x.layer === layer; })[0], other = at.filter(function (x) { return x !== here; });
     if (here) { toast(p.name + ' 已經在這一層'); sc.resume(); return; }
-    const op = SHELF.put(p, cab, layer), lay = layer; SHELF.do([op]); n++; head();
-    const r = h('div.row.in', null, tick(), h('div.m', null, h('div.t', null, p.name), h('div.s', null, layerText(cab, lay) + (other.length ? '　原本在 ' + other.map(placeText).join('、') : ''))),
+    const op = SHELF.put(p, cab, layer), lay = layer; SHELF.do([op]); n++; head(); const tag = lay + '|' + p.key, empty = !inStock({ key: p.key }); if (empty) no[tag] = 1;
+    const r = h('div.row.in', null, tick(), h('div.m', null, h('div.t', null, p.name), h('div.s', null, layerText(cab, lay) + (empty ? '　沒有庫存，層架上先不顯示' : '') + (other.length ? '　原本在 ' + other.map(placeText).join('、') : ''))),
       other.length ? h('button.link', { type: 'button', onclick: function (e) { SHELF.do(other.map(SHELF.del)); e.currentTarget.parentNode.querySelector('.s').textContent = layerText(cab, lay) + '　已從原本的位置搬過來'; e.currentTarget.remove(); buzz(6); } }, '搬過來') : null,
-      h('button.link.red', { type: 'button', 'aria-label': '不要放 ' + p.name, onclick: function () { SHELF.do([{ op: 'del', code: op.code, cab: cab, layer: lay }]); r.remove(); n--; head(); } }, '取消'));
+      h('button.link.red', { type: 'button', 'aria-label': '不要放 ' + p.name, onclick: function () { SHELF.do([{ op: 'del', code: op.code, cab: cab, layer: lay }]); r.remove(); n--; delete no[tag]; head(); } }, '取消'));
     list.insertBefore(r, list.firstChild); buzz(14); sc.resume();
   }
   async function found(raw) {
