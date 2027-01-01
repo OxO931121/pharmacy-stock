@@ -131,6 +131,8 @@ views.map = (function () {
     if (ro) ro.disconnect();
     if (window.ResizeObserver) { ro = new ResizeObserver(function () { const n = scroll.clientWidth; if (n && n !== W) { W = n; draw(true); } }); ro.observe(scroll); }
     map.addEventListener('click', function (e) { if (editing && !e.target.closest('.blk') && sel) { sel = ''; draw(); } });
+    map.addEventListener('touchmove', function (e) { if (drag && drag.live && e.cancelable) e.preventDefault(); }, { passive: false }); // 方塊拿起來以後才不捲動
+    map.addEventListener('contextmenu', function (e) { if (editing) e.preventDefault(); });
     v.el.addEventListener('dblclick', function (e) { e.preventDefault(); });
     return v.el;
   };
@@ -167,7 +169,7 @@ views.map = (function () {
     Object.keys(els).forEach(function (id) { if (!live[id]) { const el = els[id]; delete els[id]; el.classList.add('gone'); setTimeout(function () { el.remove(); }, 260); } });
     layN.textContent = MAP.layers; lessBtn.disabled = MAP.layers <= 1; plusBtn.disabled = MAP.layers >= 8; undoBtn.disabled = !MAP.undo.length;
     editBtn.classList.toggle('hidden', editing);
-    const cb = editing && sel ? MAP.get(sel) : null; tipLbl.textContent = cb ? '拉藍點改大小，按「編輯內容」改藥品和數量' : '把方塊拖到另一個上面就會互換位置';
+    const cb = editing && sel ? MAP.get(sel) : null; tipLbl.textContent = cb ? '拉藍點改大小，按「編輯內容」改藥品和數量' : '按住方塊再拖，拖到另一個上面就互換';
     const show = !!cb && cb.layer <= MAP.layers; if (show) placePill(cb); pill.classList.toggle('on', show); pill.tabIndex = show ? 0 : -1;
   }
   /** 「編輯內容」放在選起來的方塊下面，左右不超出位置圖 */
@@ -354,7 +356,7 @@ views.map = (function () {
     if (drag) return;
     e.preventDefault(); const b = MAP.get(id), r0 = map.getBoundingClientRect(), bx = b.x * cw(), by = top(b.layer) + (MAP.rows - b.y - b.h) * ch();
     const gx = e.clientX - r0.left - bx, gy = e.clientY - r0.top - by, st = { x: e.clientX, y: e.clientY }, x0 = st.x, y0 = st.y;
-    let moved = false, p = null, lastP = '', other = null, sw = null;
+    let moved = false, p = null, lastP = '', other = null, sw = null, far = false, off = false, timer = 0; const mouse = e.pointerType === 'mouse';
     drag = { id: id };
     const redo = function () {
       const r = map.getBoundingClientRect(), px = st.x - r.left - gx, py = st.y - r.top - gy;
@@ -368,13 +370,16 @@ views.map = (function () {
       p = sw ? sw.a : target(px, py, b.w, b.h, id); showGhost(p, sw ? p.w : b.w, sw ? p.h : b.h);
       const k = p ? p.layer + ',' + p.x + ',' + p.y : ''; if (k !== lastP) { if (lastP) buzz(5); lastP = k; }
     };
+    const lift = function () { moved = true; drag.live = true; el.classList.add('lift'); pill.classList.remove('on'); buzz(14); redo(); };
+    if (!mouse) timer = setTimeout(function () { if (drag && !moved && !off) lift(); }, 300); // 手指按住 0.3 秒才拿起來（和商品櫃位一樣），滑鼠直接拖
     track(el, e, function (ev) {
       st.x = ev.clientX; st.y = ev.clientY;
-      if (!moved && Math.hypot(st.x - x0, st.y - y0) < 6) return;
-      if (!moved) { moved = true; el.classList.add('lift'); pill.classList.remove('on'); buzz(14); autoScroll(st, redo); }
+      if (off) return; const d = Math.hypot(st.x - x0, st.y - y0);
+      if (!moved) { if (d < (mouse ? 6 : 10)) return; if (!mouse) { off = true; clearTimeout(timer); return; } lift(); } // 手指還沒按滿就動了：是在滑動，不是要拖
+      if (!far && d >= 6) { far = true; autoScroll(st, redo); }
       redo();
     }, function (ev, cancel) {
-      drag = null; hideGhost(); el.classList.remove('lift'); void el.offsetWidth; if (other && els[other.id]) els[other.id].classList.remove('swap');
+      clearTimeout(timer); drag = null; if (off) return; hideGhost(); el.classList.remove('lift'); void el.offsetWidth; if (other && els[other.id]) els[other.id].classList.remove('swap');
       if (!moved) { if (cancel) return; if (sel === id) blockSheet(id); else { sel = id; buzz(6); draw(); showPill(b); } return; }
       if (!cancel && sw) {
         MAP.snap(); Object.assign(b, sw.a); Object.assign(other, sw.b); MAP.touch(b); MAP.touch(other); MAP.settle(b.layer); MAP.settle(other.layer); MAP.changed(); buzz(10);
@@ -389,7 +394,7 @@ views.map = (function () {
     if (drag) return;
     e.preventDefault(); e.stopPropagation(); const b = MAP.get(id), w0 = b.w, h0 = b.h, before = JSON.stringify({ blocks: MAP.blocks, layers: MAP.layers }), hd = el.lastChild; let changed = false;
     const m0 = map.getBoundingClientRect(), ox = e.clientX - m0.left - (b.x + b.w) * cw(), oy = e.clientY - m0.top - top(b.layer) - (MAP.rows - b.y - b.h) * ch(); // 手指離右上角多遠：沒有真的拉就不變大小
-    drag = { id: id }; el.classList.add('sizing'); pill.classList.remove('on');
+    drag = { id: id, live: true }; el.classList.add('sizing'); pill.classList.remove('on');
     track(hd, e, function (ev) {
       const r = map.getBoundingClientRect(), px = ev.clientX - r.left - ox, py = ev.clientY - r.top - oy, left = b.x * cw(), bot = top(b.layer) + layerH() - b.y * ch();
       const w = Math.min(MAP.cols - b.x, Math.max(2, Math.round((px - left) / cw()))), hh = Math.min(MAP.rows - b.y, Math.max(1, Math.round((bot - py) / ch())));

@@ -47,7 +47,7 @@ const GUIDE = (function () {
     ],
     edit: [
       { el: q('.tray .chip:nth-child(2)'), also: q('#v-map .layer'), title: '把方塊拖到架上', text: '按住往上拖，放開就會落在層板上，也可以疊起來。放好後選是哪個藥。', demo: function () { const a = center(q('.tray .chip:nth-child(2)')()), b = center(q('#v-map .layer')()); return [a, { x: b.x, y: b.y + 20 }]; } },
-      { el: function () { return blk() || document.querySelector('#v-map .layer'); }, title: '移動和調整大小', text: '拖方塊可以換位置、換層，拖到另一個方塊上就互換。點一下選起來後，拉右上角的藍點改大小，按「編輯內容」改藥品、數量和顏色。' },
+      { el: function () { return blk() || document.querySelector('#v-map .layer'); }, title: '移動和調整大小', text: '按住方塊再拖，可以換位置、換層，拖到另一個方塊上就互換。點一下選起來後，拉右上角的藍點改大小，按「編輯內容」改藥品、數量和顏色。' },
       { el: q('.tray .line'), title: '放錯了按「復原」', text: '可以一步一步退回去。排好按「完成」，會自動存檔。' },
     ],
     prod: [
