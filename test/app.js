@@ -145,10 +145,12 @@ function renderStatus() {
   else { const at = Math.max(S.itemsAt, S.prodAt); t = at ? '已同步' : '等待同步'; if (!at) cls = 'wait'; }
   document.querySelectorAll('.status').forEach(function (s) { s.className = 'status ' + cls; s.lastChild.textContent = t; });
 }
-function header(title, extra) {
+/** page：這一頁的名稱。入口裡有兩頁時，標題用入口的名稱，下面放切換鈕 */
+function header(title, page) {
+  const sw = page ? pageSwitch(page) : null; if (sw) title = tabOf(page)[1];
   const btn = h('button.storeBtn', { type: 'button', onclick: chooseStore, 'aria-label': '切換分店' }, h('span.storeName', null, S.st ? S.st.label : ''), icon('down'));
-  return [h('div.top', null, h('h1', null, title), S.test ? h('span.testTag', null, '測試版') : null, extra || null, btn),
-    h('button.status', { type: 'button', 'aria-label': '同步狀態，點一下重新同步', onclick: function () { S.online = true; pump(); syncAll(); renderStatus(); } }, h('i'), h('span', null, ''))];
+  return [h('div.top', null, h('h1', null, title), S.test ? h('span.testTag', null, '測試版') : null, btn),
+    h('button.status', { type: 'button', 'aria-label': '同步狀態，點一下重新同步', onclick: function () { S.online = true; pump(); syncAll(); renderStatus(); } }, h('i'), h('span', null, '')), sw];
 }
 const chev = function () { return icon('chev', 'chev'); };
 
@@ -161,7 +163,7 @@ views.count = (function () {
     sb = searchBox('藥名、代號、健保碼或條碼', function () { v.render(); }, function (t) { if (t) v.lookup(t); });
     list = h('div'); camBox = h('div', null, scanner.el);
     v.scanner = scanner;
-    v.el = h('section.view', { id: 'v-count' }, h('div.wrap', null, header('藥品盤點'), camBox,
+    v.el = h('section.view', { id: 'v-count' }, h('div.wrap', null, header('藥品盤點', 'count'), camBox,
       h('div.camAlt', null, h('button.link', { type: 'button', onclick: async function () { const c = await photoCode(); if (c) v.lookup(c); } }, '鏡頭不能用？拍照辨識')), sb.el, list));
     return v.el;
   };
@@ -417,23 +419,40 @@ async function shareSheet() {
 }
 
 /* ========== 分頁、分店、啟動 ========== */
-const TABS = [['count', '盤點', 'barcode', 'hasDrugs'], ['map', '位置圖', 'map', 'map'], ['prod', '商品效期', 'cal', 'hasProducts'], ['shelf', '櫃位', 'shelf', 'shelf'], ['more', '更多', 'more', null]];
+/** 底部三個入口，每個入口裡有一或兩頁：[畫面, 名稱, 圖示, 這家店要有什麼才顯示] */
+const TABS = [
+  ['drug', '藥品', 'pill', [['count', '盤點', 'barcode', 'hasDrugs'], ['map', '移動櫃', 'map', 'map']]],
+  ['goods', '商品', 'box', [['prod', '效期', 'cal', 'hasProducts'], ['shelf', '櫃位', 'shelf', 'shelf']]],
+  ['more', '更多', 'more', [['more', '更多', 'more', null]]],
+];
+/** 這家店在某個入口裡看得到的頁 */
+function pagesOf(t) { return t[3].filter(function (p) { return !p[3] || S.st[p[3]]; }); }
+function tabOf(name) { return TABS.filter(function (t) { return t[3].some(function (p) { return p[0] === name; }); })[0]; }
+/** 入口裡有兩頁時，標題下面的切換鈕；只有一頁就不顯示 */
+function pageSwitch(name) {
+  const t = tabOf(name), ps = pagesOf(t); if (ps.length < 2) return null;
+  return h('div.pages', { role: 'group', 'aria-label': t[1] }, ps.map(function (p) { const on = p[0] === name; return h('button', { type: 'button', class: on ? 'on' : '', 'data-p': p[0], 'aria-pressed': on ? 'true' : 'false', onclick: function () { if (S.view !== p[0]) { buzz(6); go(p[0]); } } }, icon(p[2]), p[1]); }));
+}
+/** 點底部入口：回到這個入口上次看的那頁；已經在裡面就捲回最上面 */
+function goTab(t) {
+  const ps = pagesOf(t), has = function (n) { return ps.some(function (p) { return p[0] === n; }); }, last = store.get('page.' + t[0], '');
+  go(has(S.view) ? S.view : has(last) ? last : ps[0][0]);
+}
 function go(name) {
   if (S.view !== name && views[S.view] && views[S.view].el && views[S.view].hide) views[S.view].hide(); // 這家店沒有的分頁沒有畫面，不能收
-  const same = S.view === name; S.view = name;
-  TABS.forEach(function (t) { const v = views[t[0]]; if (v && v.el) v.el.classList.toggle('on', t[0] === name); });
-  document.querySelectorAll('.tabbar button').forEach(function (b) { const on = b.dataset.v === name; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
+  const same = S.view === name, tab = tabOf(name)[0]; S.view = name;
+  Object.keys(views).forEach(function (k) { if (views[k].el) views[k].el.classList.toggle('on', k === name); });
+  document.querySelectorAll('.tabbar button').forEach(function (b) { const on = b.dataset.v === tab; b.classList.toggle('on', on); b.setAttribute('aria-current', on ? 'page' : 'false'); });
   const v = views[name]; if (same) v.el.scrollTo({ top: 0, behavior: 'smooth' });
-  v.dirty = false; v.show(); renderStatus(); store.set('view', name); GUIDE.visit(name);
+  v.dirty = false; v.show(); renderStatus(); store.set('view', name); store.set('page.' + tab, name); GUIDE.visit(name);
 }
 function buildStore() {
-  const app = $('app');
-  const tabs = TABS.filter(function (t) { return !t[3] || S.st[t[3]]; });
+  const app = $('app'), tabs = TABS.filter(function (t) { return pagesOf(t).length; }), pages = [].concat.apply([], tabs.map(pagesOf)).map(function (p) { return p[0]; });
   Object.keys(views).forEach(function (k) { if (views[k].el && views[k].hide) views[k].hide(); views[k].el = null; });
   app.textContent = '';
-  tabs.forEach(function (t) { app.appendChild(views[t[0]].build()); });
-  app.appendChild(h('nav.tabbar', null, tabs.map(function (t) { return h('button', { type: 'button', class: t[0] === 'more' && UPD.ready ? 'dot' : '', 'data-v': t[0], onclick: function () { go(t[0]); } }, icon(t[2]), h('span', null, t[1])); })));
-  const want = store.get('view', ''); go(tabs.some(function (t) { return t[0] === want; }) ? want : tabs[0][0]);
+  pages.forEach(function (p) { app.appendChild(views[p].build()); });
+  app.appendChild(h('nav.tabbar', null, tabs.map(function (t) { return h('button', { type: 'button', class: t[0] === 'more' && UPD.ready ? 'dot' : '', 'data-v': t[0], onclick: function () { goTab(t); } }, icon(t[2]), h('span', null, t[1])); })));
+  const want = store.get('view', ''); go(pages.indexOf(want) >= 0 ? want : pages[0]);
 }
 function enter(st) {
   if (S.st && views[S.view] && views[S.view].el && views[S.view].hide) views[S.view].hide(); // 先收好（關鏡頭、結束編輯），再換店
@@ -506,7 +525,10 @@ function stepBack() {
   const v = views[S.view];
   if (v && v.back && v.back()) return true;
   if (v && v.scanner && v.scanner.isLive()) { v.scanner.stop(); return true; }
-  const first = document.querySelector('.tabbar button'); if (first && first.dataset.v !== S.view) { go(first.dataset.v); return true; }
+  // 先退回這個入口的第一頁，再退回第一個入口
+  const near = pagesOf(tabOf(S.view))[0][0], home = pagesOf(TABS.filter(function (t) { return pagesOf(t).length; })[0])[0][0];
+  if (S.view !== near) { go(near); return true; }
+  if (S.view !== home) { go(home); return true; }
   return false;
 }
 window.addEventListener('popstate', function () {

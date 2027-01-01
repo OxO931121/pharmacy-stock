@@ -13,6 +13,7 @@ const GUIDE = (function () {
     count: [
       { el: q('#v-count .cam'), title: '掃條碼就能盤點', text: '點一下打開鏡頭，對準藥盒上的條碼，會自動帶出是哪個藥。盤完一個，鏡頭會繼續等下一個。' },
       { el: q('#v-count .search'), title: '沒有條碼就打字', text: '藥名、英文名、代號、健保碼，打一部分就找得到。' },
+      { el: q('#v-count .pages'), title: '移動櫃也在「藥品」裡', text: '按「移動櫃」看每個藥放在第幾層。下次點「藥品」，會回到你上次看的那一頁。' },
       { el: q('#v-count .status'), title: '不用等它存檔', text: '按下送出就可以盤下一個，背景會自己存。沒網路時會先留在手機，連上再送。' },
       { el: q('#v-count .storeBtn'), title: '換分店', text: '會記住你選的店，下次打開直接進來。' },
     ],
@@ -52,6 +53,7 @@ const GUIDE = (function () {
     prod: [
       { el: q('#v-prod .cam'), title: '掃商品看效期', text: '掃條碼就會列出這個商品在架上的每個效期。包裝上的二維條碼如果有效期，會自動帶入。' },
       { el: q('#v-prod .search'), title: '也可以打品名', text: '找不到時，按下面的「到商品總表找」。總表也沒有的，直接掃條碼就能新增。' },
+      { el: q('#v-prod .pages'), title: '櫃位也在「商品」裡', text: '按「櫃位」看店裡的平面圖，找商品放在哪裡。' },
       { el: q('#v-prod .near'), title: '快到期的先看這裡', text: '3 個月內要到期的會列出來，點一下就能改數量。' },
     ],
     shelf: [

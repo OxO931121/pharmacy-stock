@@ -41,7 +41,7 @@ views.prod = (function () {
     scanner = createScanner({ label: '掃商品條碼', onfound: function (c) { sb.set(''); v.lookup(c); } });
     sb = searchBox('品名或條碼', function () { master = null; v.render(); }, function (t) { if (t) v.lookup(t); });
     list = h('div'); v.scanner = scanner;
-    v.el = h('section.view', { id: 'v-prod' }, h('div.wrap', null, header('商品效期'), scanner.el, h('div.camAlt', null, h('button.link', { type: 'button', onclick: async function () { const c = await photoCode(); if (c) v.lookup(c); } }, '鏡頭不能用？拍照辨識')), sb.el, list));
+    v.el = h('section.view', { id: 'v-prod' }, h('div.wrap', null, header('商品效期', 'prod'), scanner.el, h('div.camAlt', null, h('button.link', { type: 'button', onclick: async function () { const c = await photoCode(); if (c) v.lookup(c); } }, '鏡頭不能用？拍照辨識')), sb.el, list));
     return v.el;
   };
   function zxingDataMatrix() { zxRead.dm = true; } // 商品的二維條碼可能帶效期

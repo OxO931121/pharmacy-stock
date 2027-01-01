@@ -107,7 +107,7 @@ views.shelf = (function () {
     mode = 'plan'; body = h('div');
     sb = searchBox('找商品放在哪裡', function () { if (sb.input.value.trim()) mode = 'plan'; v.render(); });
     seg = h('div.seg.two', { role: 'group', 'aria-label': '顯示' }, [['plan', '平面圖'], ['soon', '快到期']].map(function (x) { return h('button', { type: 'button', 'data-m': x[0], onclick: function () { if (mode === x[0]) return; mode = x[0]; if (mode === 'soon') sb.set(''); buzz(6); v.render(); } }, x[1]); }));
-    v.el = h('section.view', { id: 'v-shelf' }, h('div.wrap', null, header('商品櫃位'), sb.el, seg, body)); return v.el;
+    v.el = h('section.view', { id: 'v-shelf' }, h('div.wrap', null, header('商品櫃位', 'shelf'), sb.el, seg, body)); return v.el;
   };
   v.show = function () { v.render(); };
   v.back = function () { if (sb.input.value) { sb.clear(); return true; } if (mode !== 'plan') { mode = 'plan'; v.render(); return true; } return false; };
