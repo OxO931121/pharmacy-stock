@@ -69,7 +69,7 @@ const GUIDE = (function () {
       { el: c('.stepper'), title: '掃完一層換下一層', text: '不用關掉，按「+」就會改放到下一層。', of: '.group' },
       { el: c('.cam'), title: '掃到就放好', text: '不用按別的。原本放在別的地方的商品，可以按「搬過來」。' },
     ],
-    prodPos: [{ el: c('.poschip'), title: '商品放在哪個櫃位', text: 'H-3 就是 H 櫃位第 3 層。點一下可以改，也可以記好幾個位置。' }],
+    prodPos: [{ el: c('.poschip'), title: '商品放在哪個櫃位', text: 'H-3 就是 H 櫃位第 3 層。點一下可以改，也可以記好幾個位置；有兩個以上的效期時，每個效期可以放不同櫃位。' }],
     prodNew: [
       { el: c('[aria-label="品名"]'), title: '新商品：先打品名', text: '總表裡沒有這個條碼。照包裝上的名稱打，只要建一次。' },
     ],

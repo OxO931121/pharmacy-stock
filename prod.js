@@ -67,7 +67,7 @@ views.prod = (function () {
     if (mine.length) { list.appendChild(h('div.hd', null, '最近盤點')); list.appendChild(h('div.group', null, mine.slice(0, near ? 3 : 8).map(function (l) { return logRow(l, l.id === newId); }))); }
     if (soon.length) {
       list.appendChild(h('div.hd', null, h('span', null, '3 個月內到期'), h('span', null, soon.length + ' 筆')));
-      list.appendChild(h('div.group.near', null, soon.slice(0, near ? 999 : 6).map(function (x) { return h('button.row', { type: 'button', onclick: function () { const p = prodByKey(x.l.key); if (p) openProduct(p); } }, h('div.m', null, h('div.t', null, x.l.name), h('div.s', { class: expClass(x.m) }, x.l.exp + '　' + monthsText(x.m))), placePill(x.l.key), h('span.v.big', null, x.l.qty), chev()); })));
+      list.appendChild(h('div.group.near', null, soon.slice(0, near ? 999 : 6).map(function (x) { return h('button.row', { type: 'button', onclick: function () { const p = prodByKey(x.l.key); if (p) openProduct(p); } }, h('div.m', null, h('div.t', null, x.l.name), h('div.s', { class: expClass(x.m) }, x.l.exp + '　' + monthsText(x.m))), placePill(x.l.key, x.l.exp), h('span.v.big', null, x.l.qty), chev()); })));
       if (soon.length > 6) list.appendChild(h('button.btn', { type: 'button', style: 'margin-top:12px', onclick: function () { near = !near; v.render(); } }, near ? '收起來' : '全部列出來'));
     } else if (!mine.length) list.appendChild(h('div.empty', null, '3 個月內沒有要到期的商品。掃條碼或打品名開始盤點'));
   };
@@ -287,9 +287,11 @@ function openProduct(p, opt) {
   const fields = function () { const a = old.map(function (x) { return x.f; }); news.forEach(function (n) { a.push(n.e, n.q); }); return a; };
   const pad = numPad({ fields: fields, onsubmit: submit });
   const watch = function (f) { f.addEventListener('keydown', pad.enter); pad.watch(f); f.addEventListener('input', function () { f.classList.remove('bad'); err.textContent = ''; }); return f; };
+  const spots = [], respot = function () { spots.forEach(function (b) { b.set(); }); };
   const rows = lots.map(function (l) {
+    const pos = lotPlace(p, l, lots.length > 1, function () { posBtn.done(); }); if (pos) spots.push(pos);
     const m = monthsLeft(l.exp), f = watch(numField({ placeholder: l.qty, 'aria-label': l.exp + ' 的數量', style: 'width:96px' })); old.push({ f: f, l: l });
-    return h('div.qrow', null, h('div.m', null, h('div.t', null, l.exp), h('div.s', null, m === null ? null : h('span', { class: expClass(m) }, monthsText(m) + '　'), h('span', { style: 'white-space:nowrap' }, '上次 ' + l.qty + (l.time ? '（' + dayText(l.time) + '）' : '')), (l.note ? '　' + l.note : ''))), h('button.btn.small', { type: 'button', onclick: function () { f.value = l.qty; f.dispatchEvent(new Event('input')); buzz(6); } }, '同上次'), f);
+    return h('div.qrow', null, h('div.m', null, h('div.t', null, l.exp), h('div.s', null, m === null ? null : h('span', { class: expClass(m) }, monthsText(m) + '　'), h('span', { style: 'white-space:nowrap' }, '上次 ' + l.qty + (l.time ? '（' + dayText(l.time) + '）' : '')), (l.note ? '　' + l.note : '')), pos), h('button.btn.small', { type: 'button', onclick: function () { f.value = l.qty; f.dispatchEvent(new Event('input')); buzz(6); } }, '同上次'), f);
   });
   const catSel = needCat ? h('select.qin.txt', { 'aria-label': '分類' }, [h('option', { value: '' }, '請選分類')].concat(cats.map(function (c) { return h('option', { value: c }, c); }))) : null;
   if (catSel) catSel.addEventListener('change', function () { catSel.classList.remove('bad'); err.textContent = ''; });
@@ -300,7 +302,7 @@ function openProduct(p, opt) {
   }
   addNew(opt.exp);
   const catBtn = !p.isNew && p.cat && cats.length ? h('button.catchip', { type: 'button', 'aria-label': '改分類，現在是' + p.cat, onclick: function () { pickCat(p, function (c) { p.cat = c; catBtn.firstChild.textContent = c; catBtn.setAttribute('aria-label', '改分類，現在是' + c); }); } }, h('span', null, p.cat), icon('down')) : null;
-  const posBtn = placeChip(p);
+  const posBtn = placeChip(p, respot);
   const info = function () { return [catBtn, posBtn, h('span', null, [catBtn ? '' : p.cat, codeText(p), p.unit].filter(Boolean).join('　'))]; };
   const pen = p.isNew ? null : h('button.pen', { type: 'button', 'aria-label': '編輯商品：改品名、加條碼', onclick: function () { if (document.activeElement) document.activeElement.blur(); editProduct(p, function () { s.setTitle(p.name, info(), pen); }); } }, icon('edit'));
   const s = openSheet({ title: p.isNew ? '新商品' : p.name, extra: pen, sub: info(), keys: true, onclose: function (why) { if (opt.onclose) opt.onclose(why); }, foot: pad.el,
