@@ -38,6 +38,21 @@ const MAP = {
     for (let d = 0; d < MAP.cols; d++) for (let s = d ? -1 : 1; s <= 1; s += 2) { const xx = x + d * s; if (xx < 0 || xx + w > MAP.cols) continue; const p = at(xx); if (p) return p; }
     return null;
   },
+  /** a、b 互換後各自的位置。先試著保留各自的大小（靠左、靠右、置中）；放不下就連大小一起換，一定換得成 */
+  swap: function (a, b) {
+    const rect = function (o, l, x, y) { return { layer: l, x: x, y: y, w: o.w, h: o.h }; };
+    const ok = function (r) { return r.x >= 0 && r.y >= 0 && r.x + r.w <= MAP.cols && r.y + r.h <= MAP.rows && !MAP.blocks.some(function (o) { return o !== a && o !== b && o.layer === r.layer && MAP.hits(o, r.x, r.y, r.w, r.h); }); };
+    const good = function (p, q) { return ok(p) && ok(q) && !(p.layer === q.layer && MAP.hits(p, q.x, q.y, q.w, q.h)); };
+    const tries = [];
+    if (a.layer === b.layer) { // 同一層：兩個合起來占的範圍不變，只是順序對調
+      const side = a.x + a.w <= b.x || b.x + b.w <= a.x, k = side ? 'x' : 'y', n = side ? 'w' : 'h', lo = a[k] < b[k] ? a : b, hi = lo === a ? b : a;
+      const l = rect(lo, a.layer, hi.x, hi.y), g = rect(hi, a.layer, lo.x, lo.y); l[k] = hi[k] + hi[n] - lo[n]; g[k] = lo[k]; tries.push(lo === a ? [l, g] : [g, l]);
+    }
+    const at = function (o, s) { return [s.x, s.x + s.w - o.w, s.x + Math.round((s.w - o.w) / 2)]; };
+    at(a, b).forEach(function (x) { at(b, a).forEach(function (y) { tries.push([rect(a, b.layer, x, b.y), rect(b, a.layer, y, a.y)]); }); });
+    const t = tries.filter(function (p) { return good(p[0], p[1]); })[0];
+    return t ? { a: t[0], b: t[1], sized: false } : { a: rect(b, b.layer, b.x, b.y), b: rect(a, a.layer, a.x, a.y), sized: true };
+  },
   /** 整層往下掉：由低到高一個一個放 */
   settle: function (layer) {
     MAP.blocks.filter(function (b) { return b.layer === layer; }).sort(function (a, b) { return a.y - b.y; }).forEach(function (b) { while (b.y > 0 && MAP.free(layer, b.x, b.y - 1, b.w, b.h, b.id)) { b.y--; MAP.touch(b); } });
@@ -152,7 +167,7 @@ views.map = (function () {
     Object.keys(els).forEach(function (id) { if (!live[id]) { const el = els[id]; delete els[id]; el.classList.add('gone'); setTimeout(function () { el.remove(); }, 260); } });
     layN.textContent = MAP.layers; lessBtn.disabled = MAP.layers <= 1; plusBtn.disabled = MAP.layers >= 8; undoBtn.disabled = !MAP.undo.length;
     editBtn.classList.toggle('hidden', editing);
-    const cb = editing && sel ? MAP.get(sel) : null; tipLbl.textContent = cb ? '拉藍點改大小，按「編輯內容」改藥品和數量' : '拖方塊到層架上，或點一下自動放';
+    const cb = editing && sel ? MAP.get(sel) : null; tipLbl.textContent = cb ? '拉藍點改大小，按「編輯內容」改藥品和數量' : '把方塊拖到另一個上面就會互換位置';
     const show = !!cb && cb.layer <= MAP.layers; if (show) placePill(cb); pill.classList.toggle('on', show); pill.tabIndex = show ? 0 : -1;
   }
   /** 「編輯內容」放在選起來的方塊下面，左右不超出位置圖 */
@@ -317,6 +332,17 @@ views.map = (function () {
     const x = Math.min(MAP.cols - w, Math.max(0, Math.round(px / cw()))), y = Math.min(MAP.rows - h, Math.max(0, Math.round((top(layer) + layerH() - (py + h * ch())) / ch())));
     return MAP.drop(layer, x, y, w, h, skip);
   }
+  /** 拖著的方塊疊到哪個方塊上（重疊超過較小那個的一半），放開就和它互換 */
+  function over(b, px, py) {
+    const w = b.w * cw(), hh = b.h * ch(); let hit = null, most = .5;
+    MAP.blocks.forEach(function (o) {
+      if (o.id === b.id || o.layer > MAP.layers) return;
+      const x = o.x * cw(), y = top(o.layer) + (MAP.rows - o.y - o.h) * ch(), ow = o.w * cw(), oh = o.h * ch();
+      const part = Math.max(0, Math.min(px + w, x + ow) - Math.max(px, x)) * Math.max(0, Math.min(py + hh, y + oh) - Math.max(py, y)) / Math.min(w * hh, ow * oh);
+      if (part > most) { most = part; hit = o; }
+    });
+    return hit;
+  }
   function showGhost(p, w, h, layer) {
     ghost.classList.toggle('on', !!p); if (!p) return;
     const b = { x: p.x, y: p.y, w: w, h: h, layer: p.layer || layer };
@@ -328,12 +354,18 @@ views.map = (function () {
     if (drag) return;
     e.preventDefault(); const b = MAP.get(id), r0 = map.getBoundingClientRect(), bx = b.x * cw(), by = top(b.layer) + (MAP.rows - b.y - b.h) * ch();
     const gx = e.clientX - r0.left - bx, gy = e.clientY - r0.top - by, st = { x: e.clientX, y: e.clientY }, x0 = st.x, y0 = st.y;
-    let moved = false, p = null, lastP = '';
+    let moved = false, p = null, lastP = '', other = null, sw = null;
     drag = { id: id };
     const redo = function () {
       const r = map.getBoundingClientRect(), px = st.x - r.left - gx, py = st.y - r.top - gy;
       el.style.transform = 'translate3d(' + px + 'px,' + py + 'px,0)';
-      p = target(px, py, b.w, b.h, id); showGhost(p, b.w, b.h);
+      const o = over(b, px, py);
+      if (o !== other) { // 對方先讓到互換後的位置給你看，移開就回去
+        if (other && els[other.id]) { place(els[other.id], other); els[other.id].classList.remove('swap'); }
+        other = o; sw = o ? MAP.swap(b, o) : null;
+        if (o && els[o.id]) { place(els[o.id], sw.b); els[o.id].classList.add('swap'); }
+      }
+      p = sw ? sw.a : target(px, py, b.w, b.h, id); showGhost(p, sw ? p.w : b.w, sw ? p.h : b.h);
       const k = p ? p.layer + ',' + p.x + ',' + p.y : ''; if (k !== lastP) { if (lastP) buzz(5); lastP = k; }
     };
     track(el, e, function (ev) {
@@ -342,9 +374,12 @@ views.map = (function () {
       if (!moved) { moved = true; el.classList.add('lift'); pill.classList.remove('on'); buzz(14); autoScroll(st, redo); }
       redo();
     }, function (ev, cancel) {
-      drag = null; hideGhost(); el.classList.remove('lift'); void el.offsetWidth;
+      drag = null; hideGhost(); el.classList.remove('lift'); void el.offsetWidth; if (other && els[other.id]) els[other.id].classList.remove('swap');
       if (!moved) { if (cancel) return; if (sel === id) blockSheet(id); else { sel = id; buzz(6); draw(); showPill(b); } return; }
-      if (!cancel && p && (p.x !== b.x || p.y !== b.y || p.layer !== b.layer)) {
+      if (!cancel && sw) {
+        MAP.snap(); Object.assign(b, sw.a); Object.assign(other, sw.b); MAP.touch(b); MAP.touch(other); MAP.settle(b.layer); MAP.settle(other.layer); MAP.changed(); buzz(10);
+        if (sw.sized) toast('空間放不下原本的大小，兩個方塊的大小也一起換了');
+      } else if (!cancel && p && (p.x !== b.x || p.y !== b.y || p.layer !== b.layer)) {
         MAP.snap(); const from = b.layer; b.layer = p.layer; b.x = p.x; b.y = p.y; MAP.touch(b); MAP.settle(from); MAP.settle(b.layer); MAP.changed(); buzz(10);
       } else if (!p && !cancel) { toast('這裡放不下', { kind: 'bad' }); }
       sel = id; draw(); showPill(b);
@@ -353,9 +388,10 @@ views.map = (function () {
   function startSize(e, id, el) {
     if (drag) return;
     e.preventDefault(); e.stopPropagation(); const b = MAP.get(id), w0 = b.w, h0 = b.h, before = JSON.stringify({ blocks: MAP.blocks, layers: MAP.layers }), hd = el.lastChild; let changed = false;
+    const m0 = map.getBoundingClientRect(), ox = e.clientX - m0.left - (b.x + b.w) * cw(), oy = e.clientY - m0.top - top(b.layer) - (MAP.rows - b.y - b.h) * ch(); // 手指離右上角多遠：沒有真的拉就不變大小
     drag = { id: id }; el.classList.add('sizing'); pill.classList.remove('on');
     track(hd, e, function (ev) {
-      const r = map.getBoundingClientRect(), px = ev.clientX - r.left, py = ev.clientY - r.top, left = b.x * cw(), bot = top(b.layer) + layerH() - b.y * ch();
+      const r = map.getBoundingClientRect(), px = ev.clientX - r.left - ox, py = ev.clientY - r.top - oy, left = b.x * cw(), bot = top(b.layer) + layerH() - b.y * ch();
       const w = Math.min(MAP.cols - b.x, Math.max(2, Math.round((px - left) / cw()))), hh = Math.min(MAP.rows - b.y, Math.max(1, Math.round((bot - py) / ch())));
       let nw = b.w, nh = b.h;
       const ok = function (a, c) { return MAP.free(b.layer, b.x, b.y, a, c, id); };
