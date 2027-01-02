@@ -611,7 +611,10 @@ async function boot() {
 if (isIOS) { const m = document.querySelector('link[rel=manifest]'); if (m) m.remove(); } // iPhone 照現在的網址（帶密鑰）加到主畫面
 /* 換新版：打開時、切回來時都檢查。提示錯過也沒關係，「更多」會留一個更新按鈕 */
 const UPD = { ready: false, reg: null, at: 0, had: false };
-UPD.offer = function () { toast('有新版本', { action: '更新', ms: 12000, onaction: function () { location.reload(); } }); };
+UPD.offer = function () {
+  clearTimeout(UPD.wait); if (sheets.length) { UPD.wait = setTimeout(UPD.offer, 1500); return; } // 卡片打開時會蓋住上面的按鈕，關掉再提示
+  toast('有新版本', { action: '更新', ms: 12000, onaction: function () { location.reload(); } });
+};
 UPD.check = function () { if (!UPD.reg) return Promise.resolve(); UPD.at = Date.now(); return UPD.reg.update(); };
 /** 「更多」裡按的檢查：回傳前先等新版下載完 */
 UPD.manual = async function () {
